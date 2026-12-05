@@ -1430,7 +1430,7 @@ tr.dragging { opacity: 0.4; }
 <header>
   <div style="display:flex;align-items:baseline;gap:8px">
     <div class="logo">Agenda</div>
-    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.32</span>
+    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.33</span>
     <span id="dbStamp" title="Última atualização dos dados" style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">⟳ —</span>
   </div>
   <div class="header-right" id="headerRight">
@@ -1579,7 +1579,7 @@ tr.dragging { opacity: 0.4; }
 
   <div class="settings-section">
     <div class="settings-section-title">Sobre</div>
-    <p class="version-tag">Agenda v0.6.32 — agenda-v0632</p>
+    <p class="version-tag">Agenda v0.6.33 — agenda-v0633</p>
     <p class="settings-note" style="margin-top:4px">PWA instalável · Supabase · Anthropic API</p>
   </div>
 </div>
@@ -7314,6 +7314,7 @@ function getDashboardExpenses(y, m, label, payFilter) {
 
         (bills[by][bm]||[]).forEach(function(tx) {
           if (tx.tipo==='pagamento') return;
+          if (tx.ignorarDashboard) return; // ja contabilizada em outro lugar (v0.6.33)
           var valor = parseFloat(tx.valor)||0;
           if (valor===0) return;
           // Estornos always included (they reduce the total regardless of pay filter)
@@ -10609,6 +10610,7 @@ function openCardAnalysis(cardId) {
     // Group by category — include estornos (negative) within their category
     var catMap = {};
     txs.forEach(function(tx) {
+      if (tx.ignorarDashboard) return; // fora das analises de gasto (v0.6.33)
       var v = parseFloat(tx.valor) || 0;
       if (v === 0) return;
       var cat = getCatName(tx.categoriaId) || 'Sem categoria';
@@ -10725,6 +10727,8 @@ function openCardAnalysis(cardId) {
     }
 
     // Build svgSlices now that displayCats is resolved
+    // Centro do donut: total da Analise. Ate a v0.6.32 usava totalMes/totalPago
+    // do Dashboard, que nao existem aqui -> ReferenceError e a Analise nao abria.
     var svgSlices = '';
     var cumPct = 0;
     (displayCats||cats).forEach(function(cat, i) {
@@ -10745,8 +10749,8 @@ function openCardAnalysis(cardId) {
     chartDiv.innerHTML = '<svg width="220" height="220" viewBox="0 0 220 220">'
       + svgSlices
       + '<circle cx="'+cx+'" cy="'+cy+'" r="'+ri+'" fill="var(--surface)"/>'
-      + '<text x="'+cx+'" y="'+(cy-6)+'" text-anchor="middle" fill="var(--muted)" font-size="10" font-family="DM Sans,sans-serif">'+(_dashPayFilter==='paid'?'PAGO':_dashPayFilter==='open'?'EM ABERTO':'TOTAL')+'</text>'
-      + '<text x="'+cx+'" y="'+(cy+14)+'" text-anchor="middle" fill="var(--text)" font-size="14" font-weight="600" font-family="DM Mono,monospace">'+fmtBRL(_dashPayFilter==='paid'?totalPago:_dashPayFilter==='open'?totalAberto:totalMes)+'</text>'
+      + '<text x="'+cx+'" y="'+(cy-6)+'" text-anchor="middle" fill="var(--muted)" font-size="10" font-family="DM Sans,sans-serif">TOTAL</text>'
+      + '<text x="'+cx+'" y="'+(cy+14)+'" text-anchor="middle" fill="var(--text)" font-size="14" font-weight="600" font-family="DM Mono,monospace">'+fmtBRL(totalPositive)+'</text>'
       + '</svg>';
     bod.appendChild(chartDiv);
 
@@ -12418,14 +12422,15 @@ function buildCardTxTable(cardId, y, m, txs) {
 
   var rows = txs.map(function(tx) {
     var opts = buildCatOpts(tx.categoriaId||'');
-    return '<tr id="ctx-' + tx.id + '" draggable="' + (isDragMode ? 'true' : 'false') + '" data-txid="' + tx.id + '" data-date="' + (tx.data||'') + '">'
+    var _ign = !!tx.ignorarDashboard;
+    return '<tr id="ctx-' + tx.id + '" draggable="' + (isDragMode ? 'true' : 'false') + '" data-txid="' + tx.id + '" data-date="' + (tx.data||'') + '"' + (_ign ? ' style="opacity:.5"' : '') + '>'
       + (isDragMode ? '<td style="width:24px;cursor:grab;color:var(--muted);font-size:14px;text-align:center;user-select:none">⠿</td>' : '')
       + '<td style="color:var(--text2);font-size:12px;font-family:\'DM Mono\',monospace;white-space:nowrap;cursor:pointer" onclick="inlineEditCardTx(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" data-field="data">' + (tx.data||'—') + '</td>'
-      + '<td style="cursor:pointer" onclick="inlineEditCardTx(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" data-field="descricao">' + escHtml(tx.descricao||'') + (tx.parcela ? ' <span style="font-size:10px;color:var(--muted)">' + escHtml(tx.parcela||'') + '</span>' : '') + '</td>'
+      + '<td style="cursor:pointer" onclick="inlineEditCardTx(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" data-field="descricao">' + escHtml(tx.descricao||'') + (tx.parcela ? ' <span style="font-size:10px;color:var(--muted)">' + escHtml(tx.parcela||'') + '</span>' : '') + (_ign ? ' <span style="font-size:10px;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:0 4px;white-space:nowrap" title="Fora do Dashboard e da Análise; continua no total e no pagamento da fatura">fora do dashboard</span>' : '') + '</td>'
       + '<td style="text-align:right;font-family:\'DM Mono\',monospace;white-space:nowrap;cursor:pointer;' + ((parseFloat(tx.valor)||0) < 0 ? 'color:#4caf50' : '') + '" onclick="inlineEditCardTx(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" data-field="valor">' + fmtBRL(parseFloat(tx.valor)||0) + '</td>'
       + (function(){ var _n = tx.nota || getInstallmentNota(tx, cardId); return '<td onclick="editCardTxNota(this,\'' + cardId + '\',' + y + ',' + m + ',\'' + tx.id + '\')" style="cursor:pointer;min-width:120px;max-width:240px;vertical-align:top">' + (_n ? '<span style="font-size:11px;color:var(--text2);white-space:pre-wrap;cursor:pointer">' + escHtml(_n) + '</span>' : '<span style="font-size:11px;color:var(--border);cursor:pointer">+ descrição</span>') + '</td>'; })()
       + '<td><select class="cat-select" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" onchange="cardTxCatChange(this)">' + opts + '</select></td>'
-      + '<td style="white-space:nowrap"><button class="btn-sm" style="padding:3px 7px;font-size:11px;margin-right:3px" onclick="cardBillAction(this,\'moveTx\')" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" title="Mover para outra fatura">&#8599;</button><button class="btn-sm del" onclick="cardBillAction(this,\'removeTx\')" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '">&#215;</button></td>'
+      + '<td style="white-space:nowrap"><button class="btn-sm" style="padding:3px 7px;font-size:11px;margin-right:3px' + (_ign ? ';border-color:var(--accent);color:var(--accent)' : '') + '" onclick="toggleCardTxIgnore(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" title="' + (_ign ? 'Voltar a contabilizar no Dashboard' : 'Já contabilizada em Contas: tirar do Dashboard e da Análise (continua no total e no pagamento da fatura)') + '">&#8856;</button><button class="btn-sm" style="padding:3px 7px;font-size:11px;margin-right:3px" onclick="cardBillAction(this,\'moveTx\')" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" title="Mover para outra fatura">&#8599;</button><button class="btn-sm del" onclick="cardBillAction(this,\'removeTx\')" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '">&#215;</button></td>'
       + '</tr>';
   }).join('');
 
@@ -13138,6 +13143,22 @@ function openAnticipationModal(cardId) {
   document.body.appendChild(overlay);
   showModal(overlay);
   updatePreview();
+}
+
+/* Transacao do cartao fora do Dashboard (v0.6.33). Caso de uso: conta que ja
+   esta em Contas mas, num mes, foi cobrada no cartao (Claro, nov/26). Sem a
+   marca ela conta duas vezes; sem a linha, a fatura nao fecha com o banco.
+   Marcada: sai do Dashboard (totais, lista, exportacao, Pago) e da Analise do
+   cartao; continua no TOTAL DA FATURA e na cobertura de pagamentos. */
+function toggleCardTxIgnore(btn) {
+  var cid = btn.dataset.cid, y = parseInt(btn.dataset.y), m = parseInt(btn.dataset.m), txid = btn.dataset.txid;
+  var list = state.card.bills[cid] && state.card.bills[cid][y] && state.card.bills[cid][y][m];
+  var tx = list && list.find(function(t){ return t.id === txid; });
+  if (!tx) return;
+  pushUndo();
+  tx.ignorarDashboard = !tx.ignorarDashboard;
+  saveState();
+  renderCardPreserve();
 }
 
 function removeCardTx(cardId, y, m, txId) {
