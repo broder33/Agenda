@@ -1430,7 +1430,7 @@ tr.dragging { opacity: 0.4; }
 <header>
   <div style="display:flex;align-items:baseline;gap:8px">
     <div class="logo">Agenda</div>
-    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.33</span>
+    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.34</span>
     <span id="dbStamp" title="Última atualização dos dados" style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">⟳ —</span>
   </div>
   <div class="header-right" id="headerRight">
@@ -1579,7 +1579,7 @@ tr.dragging { opacity: 0.4; }
 
   <div class="settings-section">
     <div class="settings-section-title">Sobre</div>
-    <p class="version-tag">Agenda v0.6.33 — agenda-v0633</p>
+    <p class="version-tag">Agenda v0.6.34 — agenda-v0634</p>
     <p class="settings-note" style="margin-top:4px">PWA instalável · Supabase · Anthropic API</p>
   </div>
 </div>
@@ -1993,7 +1993,7 @@ let state = {
 async function loadFromSupabase() {
   if (!_sb || !currentUser) return;
   try {
-    const { data, error } = await _sb.from('agenda_data').select('data').eq('user_id', currentUser.id).single();
+    const { data, error } = await _sb.from('agenda_data').select('data, updated_at').eq('user_id', currentUser.id).single();
     if (error) {
       // PGRST116 = nenhuma linha para este usuario: conta nova, nao e falha
       if (error.code === 'PGRST116') { _cloudLoaded = true; return; }
@@ -2014,6 +2014,7 @@ async function loadFromSupabase() {
       ((state.tasks && state.tasks.columns) || []).forEach(function(c) {
         if (c && localWidths[c.id] != null) c.width = localWidths[c.id];
       });
+      _cloudKnownAt = data.updated_at || (data.data && data.data._updatedAt) || null;
     }
     _cloudLoaded = true;
   } catch(e) {
@@ -2220,17 +2221,60 @@ async function saveState() {
   // com um estado possivelmente mais antigo.
   if (!_cloudLoaded) { updateCloudBanner(); return; }
 
+  // Envios em fila: um de cada vez, sempre com o estado do momento do envio.
+  // Sem a fila, dois Salvar seguidos poderiam se cruzar e um deles ver o
+  // proprio envio anterior como "alteracao de outro lugar".
+  _cloudChain = _cloudChain.then(pushToCloud, pushToCloud);
+  return _cloudChain;
+}
+
+/* ═══ SINCRONIA ENTRE ABAS E APARELHOS (v0.6.34) ═══
+   Ate a v0.6.33 cada aba ficava com o estado que carregou ao abrir e cada
+   Salvar gravava o documento INTEIRO na nuvem e no localStorage, sem conferir
+   se outro lugar tinha gravado antes. Uma aba aberta havia um dia apagou, ao
+   salvar uma edicao qualquer, tudo o que outra aba tinha feito nesse meio
+   tempo (incidente de 04-05/12/2026). Tres defesas:
+   1. evento 'storage': quando outra aba deste navegador salva, esta adota o
+      estado novo na hora (nao existe mais aba desatualizada);
+   2. ao voltar para a aba (visibilitychange), busca a nuvem e adota se houver
+      versao mais nova (cobre outro aparelho que ficou aberto);
+   3. antes de gravar na nuvem, confere se ela ainda esta na versao que esta
+      aba conhece. Se mudou, NAO grava: adota a versao nova e avisa. */
+var _cloudKnownAt = null;          // updated_at da linha da nuvem que esta aba conhece
+var _cloudChain = Promise.resolve();
+function _tsNum(t) { var n = t ? Date.parse(t) : NaN; return isNaN(n) ? 0 : n; }
+
+async function pushToCloud() {
+  if (!_sb || !currentUser || !_cloudLoaded) return;
+  const payload = buildCloudPayload();
+  const sig = JSON.stringify(payload);
   if (sig === _lastCloudSig) return; // a nuvem ja tem exatamente isto
 
+  // Trava: a nuvem mudou desde que esta aba a leu ou gravou?
+  if (_cloudKnownAt) {
+    try {
+      // so a data: a conferencia nao pode baixar o documento inteiro a cada Salvar
+      const { data: cur, error: ce } = await _sb.from('agenda_data').select('updated_at').eq('user_id', currentUser.id).single();
+      if (!ce && cur && _tsNum(cur.updated_at) > _tsNum(_cloudKnownAt)) {
+        const { data: full, error: fe } = await _sb.from('agenda_data').select('data, updated_at').eq('user_id', currentUser.id).single();
+        if (!fe && full && full.data) adoptCloudRow(full);
+        showToast('Os dados foram alterados em outra aba ou aparelho. Carreguei a versão mais recente — refaça a última alteração.');
+        return;
+      }
+    } catch(e) { /* sem conferencia possivel: o envio abaixo decide (e falha se offline) */ }
+  }
+
   payload._updatedAt = state._updatedAt;
+  const stamp = state._updatedAt || new Date().toISOString();
   try {
     const { error } = await _sb.from('agenda_data').upsert({
       user_id: currentUser.id,
       data: payload,
-      updated_at: state._updatedAt || new Date().toISOString()
+      updated_at: stamp
     }, { onConflict: 'user_id' });
     if (error) throw error;
     _lastCloudSig = sig;
+    _cloudKnownAt = stamp;
     if (_cloudSaveFailed) { _cloudSaveFailed = false; updateCloudBanner(); }
   } catch(e) {
     console.warn('Save failed:', e);
@@ -2238,6 +2282,59 @@ async function saveState() {
     updateCloudBanner();
   }
 }
+
+// Troca o estado desta aba por um mais novo (de outra aba ou da nuvem).
+// Preferencias de tela desta aba (aba ativa, larguras) sao mantidas.
+function adoptExternalState(saved) {
+  var widths = {};
+  ((state.tasks && state.tasks.columns) || []).forEach(function(c) { if (c && c.width != null) widths[c.id] = c.width; });
+  var copy = stripUIFields(JSON.parse(JSON.stringify(saved)));
+  state._updatedAt = null;            // desarma a guarda do mergeState
+  mergeState(copy);
+  applySeeds();
+  applyTaskSeeds();
+  dedupListItems();
+  ((state.tasks && state.tasks.columns) || []).forEach(function(c) { if (c && widths[c.id] != null) c.width = widths[c.id]; });
+  if (typeof dashHydrateFilters === 'function') dashHydrateFilters();
+  // Desfazer apontaria para o estado antigo e o regravaria por cima do novo
+  _undoSnapshot = null; _redoSnapshot = null; updateUndoRedoBtns();
+  _lastDataSig = JSON.stringify(buildCloudPayload());
+  renderAll();
+}
+
+function adoptCloudRow(row) {
+  adoptExternalState(row.data);
+  _cloudKnownAt = row.updated_at || (row.data && row.data._updatedAt) || _cloudKnownAt;
+  _lastCloudSig = _lastDataSig;
+  writeLocalMirror();
+}
+
+async function refreshFromCloudIfNewer() {
+  if (!_sb || !currentUser || !_cloudLoaded) return;
+  try {
+    const { data, error } = await _sb.from('agenda_data').select('data, updated_at').eq('user_id', currentUser.id).single();
+    if (error || !data || !data.data) return;
+    if (_tsNum(data.updated_at) <= _tsNum(_cloudKnownAt)) return;
+    var unsynced = _lastDataSig !== _lastCloudSig;
+    adoptCloudRow(data);
+    if (unsynced) showToast('Os dados foram alterados em outro aparelho. Carreguei a versão mais recente — refaça a última alteração.');
+  } catch(e) {}
+}
+
+window.addEventListener('storage', function(e) {
+  if (e.key !== 'agenda_local' || !e.newValue) return;
+  var s; try { s = JSON.parse(e.newValue); } catch(_) { return; }
+  if (!s || !s._updatedAt) return;
+  if (state._updatedAt && _tsNum(s._updatedAt) <= _tsNum(state._updatedAt)) return; // so mudanca de tela
+  adoptExternalState(s);
+  // a outra aba ja enviou (ou vai enviar) esta versao para a nuvem
+  if (_tsNum(s._updatedAt) > _tsNum(_cloudKnownAt)) _cloudKnownAt = s._updatedAt;
+  _lastCloudSig = _lastDataSig;
+});
+
+document.addEventListener('visibilitychange', function() {
+  if (document.visibilityState === 'visible') refreshFromCloudIfNewer();
+});
 
 /* Seeds financeiros migrados do faturas_9.html */
 const FINANCE_SEEDS = {
