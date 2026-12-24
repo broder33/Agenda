@@ -1,0 +1,8 @@
+# Fica fora do repositorio publico (v0.6.36)
+# Backups exportados pelo app trazem todos os seus dados
+agenda-backup-*.json
+*.backup.json
+# Arquivos de contexto das sessoes: ficam no PC e no projeto do Claude
+CONTEXTO_AGENDA_*.md
+Histórico/
+Historico/
