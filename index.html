@@ -1002,6 +1002,54 @@ tr.dragging { opacity: 0.4; }
   .auth-info .auth-name { display: none; }
   .modal-box { padding: 18px; }
   .fin-table td, .fin-table thead th { padding: 7px 8px; }
+
+  /* v0.6.38: Contas, Cartão e Débito no celular. Cada linha vira um bloco,
+     sem rolagem lateral; todos os campos continuam editáveis com um toque.
+     As células são achadas pelo tipo (classes fc-* e tc-*), não pela posição. */
+  .fin-table { min-width: 0; }
+  .fin-table thead { display: none; }
+  .fin-table, .fin-table tbody { display: block; }
+  .fin-table tr.fin-row { display: grid; grid-template-columns: auto auto 1fr auto;
+    grid-template-areas: "nome nome valor acoes" "venc pago . status" "pag cat cat cat" "obs obs obs obs";
+    column-gap: 10px; row-gap: 3px; padding: 9px 4px; align-items: center; }
+  .fin-table tr.fin-row > td { display: block; padding: 0; min-width: 0; max-width: none; }
+  .fin-row .fc-nome { grid-area: nome; font-size: 13.5px; }
+  .fin-row .fc-venc { grid-area: venc; font-size: 11px; }
+  .fin-row .fc-pago { grid-area: pago; font-size: 11px; }
+  .fin-row .fc-valor { grid-area: valor; text-align: right; white-space: nowrap; }
+  .fin-row .fc-status { grid-area: status; justify-self: end; }
+  .fin-row .fc-pag { grid-area: pag; font-size: 11px; }
+  .fin-row .fc-cat { grid-area: cat; }
+  .fin-row .fc-obs { grid-area: obs; font-size: 11px; }
+  .fin-row .fc-acoes { grid-area: acoes; }
+  .fin-row .fc-venc::before { content: 'Venc. '; color: var(--muted); }
+  .fin-row .fc-pago::before { content: 'Pago '; color: var(--muted); }
+  .fin-row .fc-obs:empty::before { content: '+ observação'; color: var(--border); }
+
+  .tx-toolbar { flex-wrap: wrap; }
+  .tx-table thead tr { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 4px; }
+  .tx-table thead th { display: block; padding: 3px 10px; border: 1px solid var(--border); border-radius: 12px; }
+  .tx-table thead th.tc-nosort { display: none; }
+  .tx-table, .tx-table tbody, .tx-table tfoot { display: block; }
+  .tx-table tr.tx-row { display: grid; grid-template-columns: auto 1fr auto;
+    grid-template-areas: "desc desc valor" "data cat acoes" "det det det";
+    column-gap: 10px; row-gap: 4px; padding: 9px 4px; align-items: center; border-bottom: 1px solid var(--border); }
+  .tx-table tr.tx-row.tx-drag { grid-template-columns: 16px auto 1fr auto;
+    grid-template-areas: "drag desc desc valor" "drag data cat acoes" "drag det det det"; }
+  .tx-table tr.tx-row > td { display: block; padding: 0; border: none; min-width: 0 !important; max-width: none !important; }
+  .tx-table tr.tx-row > td:empty { display: none; }
+  .tx-row .tc-drag { grid-area: drag; width: auto !important; }
+  .tx-row .tc-data { grid-area: data; font-size: 11px !important; }
+  .tx-row .tc-desc { grid-area: desc; font-size: 13.5px; }
+  .tx-row .tc-valor { grid-area: valor; }
+  .tx-row .tc-det { grid-area: det; }
+  .tx-row .tc-cat { grid-area: cat; }
+  .tx-row .tc-cat select { width: 100%; }
+  .tx-row .tc-acoes { grid-area: acoes; }
+  .tx-row .tc-acoes .btn-sm { padding: 4px 9px !important; font-size: 12px !important; }  /* alvo de toque */
+  .tx-table tr.tx-foot { display: flex; justify-content: space-between; gap: 8px; }
+  .tx-table tr.tx-foot > td { display: block; border: none; }
+  .tx-table tr.tx-foot > td:empty { display: none; }
 }
 
 /* ══════════════════════════════════════
@@ -1221,7 +1269,7 @@ tr.dragging { opacity: 0.4; }
 <header>
   <div style="display:flex;align-items:baseline;gap:8px">
     <div class="logo">Agenda</div>
-    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.37</span>
+    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.38</span>
     <span id="dbStamp" title="Última atualização dos dados" style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">⟳ —</span>
   </div>
   <div class="header-right" id="headerRight">
@@ -1366,7 +1414,7 @@ tr.dragging { opacity: 0.4; }
 
   <div class="settings-section">
     <div class="settings-section-title">Sobre</div>
-    <p class="version-tag">Agenda v0.6.37 — agenda-v0637</p>
+    <p class="version-tag">Agenda v0.6.38 — agenda-v0638</p>
     <p class="settings-note" style="margin-top:4px">PWA instalável · Supabase · Anthropic API</p>
   </div>
 </div>
@@ -5070,16 +5118,16 @@ function finRowHTML(y,m,r) {
     + '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:'+_pColor+';margin-right:5px;vertical-align:middle"></span>'
     + _pName + '</button>';
   const catBtn='<button class="cat-select" onclick="openCatDD(event,'+y+','+m+','+r.id+')" style="cursor:pointer;text-align:left;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+catLabel+'</button>';
-  return '<tr id="frow-'+y+'-'+m+'-'+r.id+'">'
-    +'<td class="editable-cell" onclick="editFinCell(this)" data-y="'+y+'" data-m="'+m+'" data-id="'+r.id+'" data-field="nome" style="font-weight:500">'+escHtml(r.nome||'–')+'</td>'
-    +'<td class="editable-cell" onclick="openFinDateDropdown(event,'+y+','+m+','+r.id+',&#39;venc&#39;)" data-y="'+y+'" data-m="'+m+'" data-id="'+r.id+'" data-field="venc" style="color:var(--text2);cursor:pointer">'+(r.venc||'–')+'</td>'
-    +'<td class="editable-cell" onclick="openFinDateDropdown(event,'+y+','+m+','+r.id+',&#39;pagoEm&#39;)" data-y="'+y+'" data-m="'+m+'" data-id="'+r.id+'" data-field="pagoEm" style="cursor:pointer;color:'+(r.pagoEm?'var(--text2)':'var(--muted)')+'"'+(pagoTitle)+'>'+(r.pagoEm||'–')+'</td>'
-    +'<td class="editable-cell" onclick="editFinCell(this)" data-y="'+y+'" data-m="'+m+'" data-id="'+r.id+'" data-field="valor">'+val+'</td>'
-    +'<td><span class="inline-badge '+r.status+'" onclick="openStatusDD(event,'+y+','+m+','+r.id+')">'+(STATUS_LABELS[r.status]||r.status)+'</span></td>'
-    +'<td>'+payerBtn+'</td>'
-    +'<td>'+catBtn+'</td>'
-    +'<td class="editable-cell" onclick="editFinCell(this)" data-y="'+y+'" data-m="'+m+'" data-id="'+r.id+'" data-field="obs" style="color:var(--text2)">'+escHtml(r.obs||'')+'</td>'
-    +'<td><button class="btn-sm del" onclick="delFinBill('+y+','+m+','+r.id+')">✕</button></td>'
+  return '<tr class="fin-row" id="frow-'+y+'-'+m+'-'+r.id+'">'
+    +'<td class="editable-cell fc-nome" onclick="editFinCell(this)" data-y="'+y+'" data-m="'+m+'" data-id="'+r.id+'" data-field="nome" style="font-weight:500">'+escHtml(r.nome||'–')+'</td>'
+    +'<td class="editable-cell fc-venc" onclick="openFinDateDropdown(event,'+y+','+m+','+r.id+',&#39;venc&#39;)" data-y="'+y+'" data-m="'+m+'" data-id="'+r.id+'" data-field="venc" style="color:var(--text2);cursor:pointer">'+(r.venc||'–')+'</td>'
+    +'<td class="editable-cell fc-pago" onclick="openFinDateDropdown(event,'+y+','+m+','+r.id+',&#39;pagoEm&#39;)" data-y="'+y+'" data-m="'+m+'" data-id="'+r.id+'" data-field="pagoEm" style="cursor:pointer;color:'+(r.pagoEm?'var(--text2)':'var(--muted)')+'"'+(pagoTitle)+'>'+(r.pagoEm||'–')+'</td>'
+    +'<td class="editable-cell fc-valor" onclick="editFinCell(this)" data-y="'+y+'" data-m="'+m+'" data-id="'+r.id+'" data-field="valor">'+val+'</td>'
+    +'<td class="fc-status"><span class="inline-badge '+r.status+'" onclick="openStatusDD(event,'+y+','+m+','+r.id+')">'+(STATUS_LABELS[r.status]||r.status)+'</span></td>'
+    +'<td class="fc-pag">'+payerBtn+'</td>'
+    +'<td class="fc-cat">'+catBtn+'</td>'
+    +'<td class="editable-cell fc-obs" onclick="editFinCell(this)" data-y="'+y+'" data-m="'+m+'" data-id="'+r.id+'" data-field="obs" style="color:var(--text2)">'+escHtml(r.obs||'')+'</td>'
+    +'<td class="fc-acoes"><button class="btn-sm del" onclick="delFinBill('+y+','+m+','+r.id+')">✕</button></td>'
     +'</tr>';
 }
 
@@ -7227,14 +7275,14 @@ function buildDebitTxTable(accountId, ym, txs) {
     var nota = tx.nota||'';
     var rowStyle = tx.ignorarDashboard ? 'opacity:.5' : '';
     var catSelStyle = !tx.categoriaId ? 'background:rgba(239,68,68,.15)' : '';
-    return '<tr draggable="'+(isDrag?'true':'false')+'" data-txid="'+tx.id+'" data-date="'+(tx.data||'')+'" style="'+rowStyle+'">'+(isDrag?'<td style="width:24px;cursor:grab;color:var(--muted);font-size:14px;text-align:center;user-select:none">⠿</td>':'')+'<td style="color:var(--text2);font-size:12px;font-family:DM Mono,monospace;white-space:nowrap;cursor:pointer" onclick="inlineEditDebitTx(this)" data-acid="'+accountId+'" data-ym="'+ym+'" data-txid="'+tx.id+'" data-field="data">'+(tx.data?tx.data.slice(8,10)+'/'+tx.data.slice(5,7)+'/'+tx.data.slice(2,4):'—')+'</td>'+'<td style="cursor:pointer" onclick="inlineEditDebitTx(this)" data-acid="'+accountId+'" data-ym="'+ym+'" data-txid="'+tx.id+'" data-field="descricao">'+escHtml(tx.descricao||'')+'</td>'+'<td style="text-align:right;font-family:DM Mono,monospace;white-space:nowrap;cursor:pointer;'+valColor+'" onclick="inlineEditDebitTx(this)" data-acid="'+accountId+'" data-ym="'+ym+'" data-txid="'+tx.id+'" data-field="valor">'+valFmt+'</td>'+'<td onclick="editDebitTxNota(this,\''+accountId+'\',\''+ym+'\',\''+tx.id+'\')" style="cursor:pointer;min-width:100px;max-width:200px;vertical-align:top">'+(nota?'<span style="font-size:11px;color:var(--text2);white-space:pre-wrap">'+escHtml(nota)+'</span>':'<span style="font-size:11px;color:var(--border)">+ detalhe</span>')+'</td>'+'<td><select class="cat-select" data-acid="'+accountId+'" data-ym="'+ym+'" data-txid="'+tx.id+'" onchange="debitTxCatChange(this);this.style.background=this.value?\'\':\' rgba(239,68,68,.15)\'" style="'+catSelStyle+'">'+opts+'</select></td>'+'<td style="white-space:nowrap"><button class="btn-sm" onclick="openMoveDebitTxModal(\''+accountId+'\',\''+tx.id+'\')" style="font-size:10px;padding:1px 5px;margin-right:3px" title="Mover para outro mês">↗</button><button class="btn-sm del" onclick="removeDebitTx(\''+accountId+'\',\''+tx.id+'\')" style="font-size:10px;padding:1px 5px">✕</button></td>'+'</tr>';
+    return '<tr class="tx-row'+(isDrag?' tx-drag':'')+'" draggable="'+(isDrag?'true':'false')+'" data-txid="'+tx.id+'" data-date="'+(tx.data||'')+'" style="'+rowStyle+'">'+(isDrag?'<td class="tc-drag" style="width:24px;cursor:grab;color:var(--muted);font-size:14px;text-align:center;user-select:none">⠿</td>':'')+'<td class="tc-data" style="color:var(--text2);font-size:12px;font-family:DM Mono,monospace;white-space:nowrap;cursor:pointer" onclick="inlineEditDebitTx(this)" data-acid="'+accountId+'" data-ym="'+ym+'" data-txid="'+tx.id+'" data-field="data">'+(tx.data?tx.data.slice(8,10)+'/'+tx.data.slice(5,7)+'/'+tx.data.slice(2,4):'—')+'</td>'+'<td class="tc-desc" style="cursor:pointer" onclick="inlineEditDebitTx(this)" data-acid="'+accountId+'" data-ym="'+ym+'" data-txid="'+tx.id+'" data-field="descricao">'+escHtml(tx.descricao||'')+'</td>'+'<td class="tc-valor" style="text-align:right;font-family:DM Mono,monospace;white-space:nowrap;cursor:pointer;'+valColor+'" onclick="inlineEditDebitTx(this)" data-acid="'+accountId+'" data-ym="'+ym+'" data-txid="'+tx.id+'" data-field="valor">'+valFmt+'</td>'+'<td class="tc-det" onclick="editDebitTxNota(this,\''+accountId+'\',\''+ym+'\',\''+tx.id+'\')" style="cursor:pointer;min-width:100px;max-width:200px;vertical-align:top">'+(nota?'<span style="font-size:11px;color:var(--text2);white-space:pre-wrap">'+escHtml(nota)+'</span>':'<span style="font-size:11px;color:var(--border)">+ detalhe</span>')+'</td>'+'<td class="tc-cat"><select class="cat-select" data-acid="'+accountId+'" data-ym="'+ym+'" data-txid="'+tx.id+'" onchange="debitTxCatChange(this);this.style.background=this.value?\'\':\' rgba(239,68,68,.15)\'" style="'+catSelStyle+'">'+opts+'</select></td>'+'<td class="tc-acoes" style="white-space:nowrap"><button class="btn-sm" onclick="openMoveDebitTxModal(\''+accountId+'\',\''+tx.id+'\')" style="font-size:10px;padding:1px 5px;margin-right:3px" title="Mover para outro mês">↗</button><button class="btn-sm del" onclick="removeDebitTx(\''+accountId+'\',\''+tx.id+'\')" style="font-size:10px;padding:1px 5px">✕</button></td>'+'</tr>';
   }).join('');
 
   var total = txs.reduce(function(s,t){ return s+(t.estorno?-(t.valor||0):(t.valor||0)); },0);
   var totalC = Math.round(total*100)/100, totIsCred = totalC<0;
-  var footer = '<tr style="border-top:2px solid var(--border)">'+(isDrag?'<td></td>':'')+'<td colspan="2" style="padding:8px 10px;color:var(--muted);font-size:11px">TOTAL DO MÊS</td>'+'<td style="padding:8px 10px;text-align:right;font-family:DM Mono,monospace;font-weight:600'+(totIsCred?';color:#4caf50':'')+'">'+(totIsCred?'+ ':'')+'R$ '+Math.abs(totalC).toFixed(2).replace('.',',')+'</td>'+'<td colspan="3"></td></tr>';
+  var footer = '<tr class="tx-foot" style="border-top:2px solid var(--border)">'+(isDrag?'<td></td>':'')+'<td colspan="2" style="padding:8px 10px;color:var(--muted);font-size:11px">TOTAL DO MÊS</td>'+'<td style="padding:8px 10px;text-align:right;font-family:DM Mono,monospace;font-weight:600'+(totIsCred?';color:#4caf50':'')+'">'+(totIsCred?'+ ':'')+'R$ '+Math.abs(totalC).toFixed(2).replace('.',',')+'</td>'+'<td colspan="3"></td></tr>';
 
-  return '<div style="overflow-x:auto" onclick="event.stopPropagation()">'+'<div style="padding:8px 10px;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--border)">'+'<button class="btn-sm accent" onclick="openAddDebitTxModal(\''+accountId+'\',\''+ym+'\')">+ Transação</button>'+'<button class="btn-sm" onclick="openDebitImportModal(\''+accountId+'\')">⬆ Importar</button>'+'<button class="btn-sm" onclick="openDebitRules(\''+accountId+'\',\''+ym+'\')">⚡ Regras</button>'+'<button class="btn-sm danger" onclick="removeDebitMonth(\''+accountId+'\',\''+ym+'\')" style="margin-left:auto">Apagar mês</button>'+'</div>'+'<table class="transactions-table"><thead><tr>'+(isDrag?'<th style="width:24px"></th>':'')+'<th style="text-align:left;cursor:pointer;user-select:none" onclick="debitSortClick(\'data\')">Data'+debitSortBadge('data')+'</th>'+'<th style="text-align:left;cursor:pointer;user-select:none" onclick="debitSortClick(\'descricao\')">Descrição'+debitSortBadge('descricao')+'</th>'+'<th style="text-align:right;cursor:pointer;user-select:none" onclick="debitSortClick(\'valor\')">Valor'+debitSortBadge('valor')+'</th>'+'<th style="text-align:left">Detalhes</th>'+'<th style="text-align:left;cursor:pointer;user-select:none" onclick="debitSortClick(\'categoria\')">Categoria'+debitSortBadge('categoria')+'</th>'+'<th></th></tr></thead>'+'<tbody>'+rows+'</tbody>'+'<tfoot>'+footer+'</tfoot>'+'</table></div>';
+  return '<div style="overflow-x:auto" onclick="event.stopPropagation()">'+'<div class="tx-toolbar" style="padding:8px 10px;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--border)">'+'<button class="btn-sm accent" onclick="openAddDebitTxModal(\''+accountId+'\',\''+ym+'\')">+ Transação</button>'+'<button class="btn-sm" onclick="openDebitImportModal(\''+accountId+'\')">⬆ Importar</button>'+'<button class="btn-sm" onclick="openDebitRules(\''+accountId+'\',\''+ym+'\')">⚡ Regras</button>'+'<button class="btn-sm danger" onclick="removeDebitMonth(\''+accountId+'\',\''+ym+'\')" style="margin-left:auto">Apagar mês</button>'+'</div>'+'<table class="transactions-table tx-table"><thead><tr>'+(isDrag?'<th class="tc-nosort" style="width:24px"></th>':'')+'<th class="tc-sort" style="text-align:left;cursor:pointer;user-select:none" onclick="debitSortClick(\'data\')">Data'+debitSortBadge('data')+'</th>'+'<th class="tc-sort" style="text-align:left;cursor:pointer;user-select:none" onclick="debitSortClick(\'descricao\')">Descrição'+debitSortBadge('descricao')+'</th>'+'<th class="tc-sort" style="text-align:right;cursor:pointer;user-select:none" onclick="debitSortClick(\'valor\')">Valor'+debitSortBadge('valor')+'</th>'+'<th class="tc-nosort" style="text-align:left">Detalhes</th>'+'<th class="tc-sort" style="text-align:left;cursor:pointer;user-select:none" onclick="debitSortClick(\'categoria\')">Categoria'+debitSortBadge('categoria')+'</th>'+'<th class="tc-nosort"></th></tr></thead>'+'<tbody>'+rows+'</tbody>'+'<tfoot>'+footer+'</tfoot>'+'</table></div>';
 }
 
 function debitTxCatChange(sel) {
@@ -11918,14 +11966,14 @@ function buildCardTxTable(cardId, y, m, txs) {
   var pays = (state.card.payments && state.card.payments[cardId] && state.card.payments[cardId][y] && state.card.payments[cardId][y][m]) || [];
 
   function makePayRow(p) {
-    return '<tr style="background:#1a3020" draggable="' + (isDragMode ? 'true' : 'false') + '" data-payid="' + p.id + '" data-date="' + (p.data||'') + '">'
-      + (isDragMode ? '<td style="width:24px;cursor:grab;color:#4caf50;font-size:14px;text-align:center;user-select:none">⠿</td>' : '')
-      + '<td style="color:#4caf50;font-size:12px;font-family:DM Mono,monospace;white-space:nowrap;cursor:pointer" onclick="inlineEditPayment(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-pid="' + p.id + '" data-field="data">' + (p.data||'—') + '</td>'
-      + '<td style="color:#4caf50;cursor:pointer" onclick="inlineEditPayment(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-pid="' + p.id + '" data-field="descricao">\ud83d\udcb3 ' + escHtml(p.descricao||'Pagamento') + '</td>'
-      + '<td style="color:#4caf50;font-family:DM Mono,monospace;text-align:right;cursor:pointer;white-space:nowrap" onclick="inlineEditPayment(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-pid="' + p.id + '" data-field="valor">-' + fmtBRL(p.valor) + '</td>'
-      + '<td style="cursor:pointer" onclick="inlineEditPayment(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-pid="' + p.id + '" data-field="nota">' + (p.nota ? '<span style="font-size:11px;color:var(--text2);white-space:pre-wrap">' + escHtml(p.nota) + '</span>' : '<span style="font-size:11px;color:var(--border)">+ detalhes</span>') + '</td>'
-      + '<td></td>'
-      + '<td><button class="btn-sm del" onclick="removePayment(this.dataset.cid,parseInt(this.dataset.y),parseInt(this.dataset.m),this.dataset.pid)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-pid="' + p.id + '" style="font-size:10px;padding:1px 5px">\u2715</button></td>'
+    return '<tr class="tx-row tx-pay' + (isDragMode ? ' tx-drag' : '') + '" style="background:#1a3020" draggable="' + (isDragMode ? 'true' : 'false') + '" data-payid="' + p.id + '" data-date="' + (p.data||'') + '">'
+      + (isDragMode ? '<td class="tc-drag" style="width:24px;cursor:grab;color:#4caf50;font-size:14px;text-align:center;user-select:none">⠿</td>' : '')
+      + '<td class="tc-data" style="color:#4caf50;font-size:12px;font-family:DM Mono,monospace;white-space:nowrap;cursor:pointer" onclick="inlineEditPayment(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-pid="' + p.id + '" data-field="data">' + (p.data||'—') + '</td>'
+      + '<td class="tc-desc" style="color:#4caf50;cursor:pointer" onclick="inlineEditPayment(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-pid="' + p.id + '" data-field="descricao">\ud83d\udcb3 ' + escHtml(p.descricao||'Pagamento') + '</td>'
+      + '<td class="tc-valor" style="color:#4caf50;font-family:DM Mono,monospace;text-align:right;cursor:pointer;white-space:nowrap" onclick="inlineEditPayment(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-pid="' + p.id + '" data-field="valor">-' + fmtBRL(p.valor) + '</td>'
+      + '<td class="tc-det" style="cursor:pointer" onclick="inlineEditPayment(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-pid="' + p.id + '" data-field="nota">' + (p.nota ? '<span style="font-size:11px;color:var(--text2);white-space:pre-wrap">' + escHtml(p.nota) + '</span>' : '<span style="font-size:11px;color:var(--border)">+ detalhes</span>') + '</td>'
+      + '<td class="tc-cat"></td>'
+      + '<td class="tc-acoes"><button class="btn-sm del" onclick="removePayment(this.dataset.cid,parseInt(this.dataset.y),parseInt(this.dataset.m),this.dataset.pid)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-pid="' + p.id + '" style="font-size:10px;padding:1px 5px">\u2715</button></td>'
       + '</tr>';
   }
 
@@ -11950,27 +11998,27 @@ function buildCardTxTable(cardId, y, m, txs) {
   if (!txs.length) {
     // Only payments, no expenses
     var onlyPayRows = pays.map(function(p){
-      return '<tr style="background:#1a3020">'
-        + '<td style="color:#4caf50;font-size:12px;font-family:DM Mono,monospace">' + (p.data||'') + '</td>'
-        + '<td colspan="2" style="color:#4caf50">💳 ' + escHtml(p.descricao||'Pagamento') + ' <span style="font-family:DM Mono,monospace;font-weight:600">-' + fmtBRL(p.valor) + '</span></td>'
-        + '<td></td><td></td>'
-        + '<td><button class="btn-sm del" onclick="removePayment(this.dataset.cid,parseInt(this.dataset.y),parseInt(this.dataset.m),this.dataset.pid)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-pid="' + p.id + '" style="font-size:10px;padding:1px 5px">✕</button></td>'
+      return '<tr class="tx-row tx-pay" style="background:#1a3020">'
+        + '<td class="tc-data" style="color:#4caf50;font-size:12px;font-family:DM Mono,monospace">' + (p.data||'') + '</td>'
+        + '<td class="tc-desc" colspan="2" style="color:#4caf50">💳 ' + escHtml(p.descricao||'Pagamento') + ' <span style="font-family:DM Mono,monospace;font-weight:600">-' + fmtBRL(p.valor) + '</span></td>'
+        + '<td class="tc-det"></td><td class="tc-cat"></td>'
+        + '<td class="tc-acoes"><button class="btn-sm del" onclick="removePayment(this.dataset.cid,parseInt(this.dataset.y),parseInt(this.dataset.m),this.dataset.pid)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-pid="' + p.id + '" style="font-size:10px;padding:1px 5px">✕</button></td>'
         + '</tr>';
     }).join('');
-    return '<div style="overflow-x:auto" onclick="event.stopPropagation()"><table class="transactions-table"><tbody>' + onlyPayRows + '</tbody></table></div>';
+    return '<div style="overflow-x:auto" onclick="event.stopPropagation()"><table class="transactions-table tx-table"><tbody>' + onlyPayRows + '</tbody></table></div>';
   }
 
   var rows = txs.map(function(tx) {
     var opts = buildCatOpts(tx.categoriaId||'');
     var _ign = !!tx.ignorarDashboard;
-    return '<tr id="ctx-' + tx.id + '" draggable="' + (isDragMode ? 'true' : 'false') + '" data-txid="' + tx.id + '" data-date="' + (tx.data||'') + '"' + (_ign ? ' style="opacity:.5"' : '') + '>'
-      + (isDragMode ? '<td style="width:24px;cursor:grab;color:var(--muted);font-size:14px;text-align:center;user-select:none">⠿</td>' : '')
-      + '<td style="color:var(--text2);font-size:12px;font-family:\'DM Mono\',monospace;white-space:nowrap;cursor:pointer" onclick="inlineEditCardTx(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" data-field="data">' + (tx.data||'—') + '</td>'
-      + '<td style="cursor:pointer" onclick="inlineEditCardTx(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" data-field="descricao">' + escHtml(tx.descricao||'') + (tx.parcela ? ' <span style="font-size:10px;color:var(--muted)">' + escHtml(tx.parcela||'') + '</span>' : '') + (_ign ? ' <span style="font-size:10px;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:0 4px;white-space:nowrap" title="Fora do Dashboard e da Análise; continua no total e no pagamento da fatura">fora do dashboard</span>' : '') + '</td>'
-      + '<td style="text-align:right;font-family:\'DM Mono\',monospace;white-space:nowrap;cursor:pointer;' + ((parseFloat(tx.valor)||0) < 0 ? 'color:#4caf50' : '') + '" onclick="inlineEditCardTx(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" data-field="valor">' + fmtBRL(parseFloat(tx.valor)||0) + '</td>'
-      + (function(){ var _n = tx.nota || getInstallmentNota(tx, cardId); return '<td onclick="editCardTxNota(this,\'' + cardId + '\',' + y + ',' + m + ',\'' + tx.id + '\')" style="cursor:pointer;min-width:120px;max-width:240px;vertical-align:top">' + (_n ? '<span style="font-size:11px;color:var(--text2);white-space:pre-wrap;cursor:pointer">' + escHtml(_n) + '</span>' : '<span style="font-size:11px;color:var(--border);cursor:pointer">+ descrição</span>') + '</td>'; })()
-      + '<td><select class="cat-select" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" onchange="cardTxCatChange(this)">' + opts + '</select></td>'
-      + '<td style="white-space:nowrap"><button class="btn-sm" style="padding:3px 7px;font-size:11px;margin-right:3px' + (_ign ? ';border-color:var(--accent);color:var(--accent)' : '') + '" onclick="toggleCardTxIgnore(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" title="' + (_ign ? 'Voltar a contabilizar no Dashboard' : 'Já contabilizada em Contas: tirar do Dashboard e da Análise (continua no total e no pagamento da fatura)') + '">&#8856;</button><button class="btn-sm" style="padding:3px 7px;font-size:11px;margin-right:3px" onclick="cardBillAction(this,\'moveTx\')" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" title="Mover para outra fatura">&#8599;</button><button class="btn-sm del" onclick="cardBillAction(this,\'removeTx\')" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '">&#215;</button></td>'
+    return '<tr class="tx-row' + (isDragMode ? ' tx-drag' : '') + '" id="ctx-' + tx.id + '" draggable="' + (isDragMode ? 'true' : 'false') + '" data-txid="' + tx.id + '" data-date="' + (tx.data||'') + '"' + (_ign ? ' style="opacity:.5"' : '') + '>'
+      + (isDragMode ? '<td class="tc-drag" style="width:24px;cursor:grab;color:var(--muted);font-size:14px;text-align:center;user-select:none">⠿</td>' : '')
+      + '<td class="tc-data" style="color:var(--text2);font-size:12px;font-family:\'DM Mono\',monospace;white-space:nowrap;cursor:pointer" onclick="inlineEditCardTx(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" data-field="data">' + (tx.data||'—') + '</td>'
+      + '<td class="tc-desc" style="cursor:pointer" onclick="inlineEditCardTx(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" data-field="descricao">' + escHtml(tx.descricao||'') + (tx.parcela ? ' <span style="font-size:10px;color:var(--muted)">' + escHtml(tx.parcela||'') + '</span>' : '') + (_ign ? ' <span style="font-size:10px;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:0 4px;white-space:nowrap" title="Fora do Dashboard e da Análise; continua no total e no pagamento da fatura">fora do dashboard</span>' : '') + '</td>'
+      + '<td class="tc-valor" style="text-align:right;font-family:\'DM Mono\',monospace;white-space:nowrap;cursor:pointer;' + ((parseFloat(tx.valor)||0) < 0 ? 'color:#4caf50' : '') + '" onclick="inlineEditCardTx(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" data-field="valor">' + fmtBRL(parseFloat(tx.valor)||0) + '</td>'
+      + (function(){ var _n = tx.nota || getInstallmentNota(tx, cardId); return '<td class="tc-det" onclick="editCardTxNota(this,\'' + cardId + '\',' + y + ',' + m + ',\'' + tx.id + '\')" style="cursor:pointer;min-width:120px;max-width:240px;vertical-align:top">' + (_n ? '<span style="font-size:11px;color:var(--text2);white-space:pre-wrap;cursor:pointer">' + escHtml(_n) + '</span>' : '<span style="font-size:11px;color:var(--border);cursor:pointer">+ descrição</span>') + '</td>'; })()
+      + '<td class="tc-cat"><select class="cat-select" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" onchange="cardTxCatChange(this)">' + opts + '</select></td>'
+      + '<td class="tc-acoes" style="white-space:nowrap"><button class="btn-sm" style="padding:3px 7px;font-size:11px;margin-right:3px' + (_ign ? ';border-color:var(--accent);color:var(--accent)' : '') + '" onclick="toggleCardTxIgnore(this)" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" title="' + (_ign ? 'Voltar a contabilizar no Dashboard' : 'Já contabilizada em Contas: tirar do Dashboard e da Análise (continua no total e no pagamento da fatura)') + '">&#8856;</button><button class="btn-sm" style="padding:3px 7px;font-size:11px;margin-right:3px" onclick="cardBillAction(this,\'moveTx\')" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '" title="Mover para outra fatura">&#8599;</button><button class="btn-sm del" onclick="cardBillAction(this,\'removeTx\')" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" data-txid="' + tx.id + '">&#215;</button></td>'
       + '</tr>';
   }).join('');
 
@@ -11995,37 +12043,37 @@ function buildCardTxTable(cardId, y, m, txs) {
   var totalFatura = despesasBruto + estornos; // net of refunds
   var emAberto = Math.round(Math.max(0, totalFatura - payTotal) * 100) / 100; // round to cents
   // Footer: Total da fatura (net), Pago, Em aberto
-  var totalFooter = '<tr style="border-top:2px solid var(--border)">'
+  var totalFooter = '<tr class="tx-foot" style="border-top:2px solid var(--border)">'
     + '<td colspan="2" style="padding:8px 10px;color:var(--muted);font-size:11px">TOTAL DA FATURA</td>'
     + '<td style="padding:8px 10px;text-align:right;font-family:DM Mono,monospace;font-weight:600">' + fmtBRL(totalFatura) + '</td>'
     + '<td colspan="3"></td></tr>';
   if (pays.length) {
-    totalFooter += '<tr style="background:#1a3020">'
+    totalFooter += '<tr class="tx-foot" style="background:#1a3020">'
       + '<td colspan="2" style="padding:6px 10px;color:#4caf50;font-size:11px">PAGO</td>'
       + '<td style="padding:6px 10px;text-align:right;color:#4caf50;font-family:DM Mono,monospace">-' + fmtBRL(payTotal) + '</td>'
       + '<td colspan="3"></td></tr>';
     var saldoColor = emAberto <= 0 ? '#4caf50' : 'var(--danger)';
-    totalFooter += '<tr style="border-top:1px solid var(--border)">'
+    totalFooter += '<tr class="tx-foot" style="border-top:1px solid var(--border)">'
       + '<td colspan="2" style="padding:8px 10px;font-weight:600;color:' + saldoColor + '">' + (emAberto <= 0 ? '\u2713 Quitada' : 'EM ABERTO') + '</td>'
       + '<td style="padding:8px 10px;text-align:right;font-weight:700;font-family:DM Mono,monospace;color:' + saldoColor + '">' + fmtBRL(Math.abs(emAberto)) + '</td>'
       + '<td colspan="3"></td></tr>';
   }
 
   return '<div style="overflow-x:auto" onclick="event.stopPropagation()">'
-    + '<div style="padding:8px 10px;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--border)">'
+    + '<div class="tx-toolbar" style="padding:8px 10px;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--border)">'
     + '<button class="btn-sm accent" onclick="cardBillAction(this,\'addTx\')" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '">+ Despesa</button>'
     + '<button class="btn-sm" onclick="openAddPaymentModal(this.dataset.cid,parseInt(this.dataset.y),parseInt(this.dataset.m))" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '">+ Pagamento</button>'
     + '<button class="btn-sm" onclick="openImportBillModal(this.dataset.cid,parseInt(this.dataset.y),parseInt(this.dataset.m))" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '">⬆ Importar</button>'
     + '<button class="btn-sm" onclick="openRulesManager(\'' + cardId + '\',' + y + ',' + m + ')">⚡ Regras</button>'
     + '</div>'
-    + '<table class="transactions-table"><thead><tr>'
-    + (isDragMode ? '<th style="width:24px"></th>' : '')
-    + '<th style="text-align:left;cursor:pointer;user-select:none" onclick="event.stopPropagation();cardSortClick(\'data\')">Data' + cardSortBadge('data') + '</th>'
-    + '<th style="text-align:left;cursor:pointer;user-select:none" onclick="event.stopPropagation();cardSortClick(\'descricao\')">Descrição' + cardSortBadge('descricao') + '</th>'
-    + '<th style="text-align:right;cursor:pointer;user-select:none" onclick="event.stopPropagation();cardSortClick(\'valor\')">Valor' + cardSortBadge('valor') + '</th>'
-    + '<th style="text-align:left">Detalhes</th>'
-    + '<th style="text-align:left;cursor:pointer;user-select:none" onclick="event.stopPropagation();cardSortClick(\'categoria\')">Categoria' + cardSortBadge('categoria') + '</th>'
-    + '<th></th></tr></thead>'
+    + '<table class="transactions-table tx-table"><thead><tr>'
+    + (isDragMode ? '<th class="tc-nosort" style="width:24px"></th>' : '')
+    + '<th class="tc-sort" style="text-align:left;cursor:pointer;user-select:none" onclick="event.stopPropagation();cardSortClick(\'data\')">Data' + cardSortBadge('data') + '</th>'
+    + '<th class="tc-sort" style="text-align:left;cursor:pointer;user-select:none" onclick="event.stopPropagation();cardSortClick(\'descricao\')">Descrição' + cardSortBadge('descricao') + '</th>'
+    + '<th class="tc-sort" style="text-align:right;cursor:pointer;user-select:none" onclick="event.stopPropagation();cardSortClick(\'valor\')">Valor' + cardSortBadge('valor') + '</th>'
+    + '<th class="tc-nosort" style="text-align:left">Detalhes</th>'
+    + '<th class="tc-sort" style="text-align:left;cursor:pointer;user-select:none" onclick="event.stopPropagation();cardSortClick(\'categoria\')">Categoria' + cardSortBadge('categoria') + '</th>'
+    + '<th class="tc-nosort"></th></tr></thead>'
     + '<tbody>' + allRows + '</tbody>'
     + '<tfoot>' + totalFooter + '</tfoot>'
     + '</table></div>';
