@@ -51,7 +51,7 @@ self.addEventListener('activate', function(event) {
   event.waitUntil(
     caches.keys().then(function(keys) {
       return Promise.all(
-        keys.filter(function(key) { return key !== CACHE_NAME; })
+        keys.filter(function(key) { return key.indexOf('agenda-') === 0 && key !== CACHE_NAME; })   // só os caches da Agenda: o endereço é dividido com o Treino
             .map(function(key) { return caches.delete(key); })
       );
     })
