@@ -967,7 +967,16 @@ tr.dragging { opacity: 0.4; }
    permanentemente invisiveis — ou seja, inalcancaveis. */
 @media (hover: none) {
   .list-hover-btn { opacity: .5 !important; }
+  /* v0.6.37: segurar a linha comeca o arrasto. Sem isto o toque longo
+     selecionaria o texto ou abriria o menu do navegador. Campos de edicao
+     continuam selecionaveis. */
+  .list-sec-tbody .list-grid-row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .list-sec-tbody .list-grid-row input, .list-sec-tbody .list-grid-row textarea { -webkit-user-select: text; user-select: text; }
+  /* alca de secao: area de toque maior sem mudar o desenho */
+  .list-sec-handle { padding: 8px 8px 8px 10px; margin: -8px -8px -8px -10px; }
 }
+/* o dedo na alca arrasta a secao em vez de rolar a pagina */
+.list-sec-handle { touch-action: none; }
 
 @media (max-width: 600px) {
   /* 411px de largura nao comportam 278px de colunas fixas. Sai a coluna de
@@ -1212,7 +1221,7 @@ tr.dragging { opacity: 0.4; }
 <header>
   <div style="display:flex;align-items:baseline;gap:8px">
     <div class="logo">Agenda</div>
-    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.36</span>
+    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.37</span>
     <span id="dbStamp" title="Última atualização dos dados" style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">⟳ —</span>
   </div>
   <div class="header-right" id="headerRight">
@@ -1357,7 +1366,7 @@ tr.dragging { opacity: 0.4; }
 
   <div class="settings-section">
     <div class="settings-section-title">Sobre</div>
-    <p class="version-tag">Agenda v0.6.36 — agenda-v0636</p>
+    <p class="version-tag">Agenda v0.6.37 — agenda-v0637</p>
     <p class="settings-note" style="margin-top:4px">PWA instalável · Supabase · Anthropic API</p>
   </div>
 </div>
@@ -13936,6 +13945,7 @@ function buildSectionBlock(list, sec, secIdx, sectionsWrap) {
   // Drag handle
   var drag = document.createElement('span');
   drag.textContent = '⠿'; drag.title = 'Arrastar seção';
+  drag.className = 'list-sec-handle';
   drag.style.cssText = 'color:var(--muted);cursor:grab;font-size:16px;user-select:none;';
 
   // Section name (inline editable)
@@ -14402,38 +14412,120 @@ function openStatusPicker(e, list, sec, item, tbody) {
 }
 
 /* ─── Section drag & drop ─── */
+/* ─── Arrasto por ponteiro (v0.6.37, piloto nas Listas) ───
+   Ate a v0.6.36 as Listas arrastavam com mousedown/mousemove: no celular nada
+   se movia. Pointer Events atendem mouse, toque e caneta com o mesmo codigo.
+   - Mouse: comeca depois de 5px de movimento, como antes.
+   - Toque ou caneta numa linha: segurar 0,4 s parado. Antes disso o dedo rola
+     a pagina normalmente; mexer mais de 8px cancela (era rolagem).
+   - Alca de secao (touch-action:none): comeca na hora, sem segurar.
+   - Perto da borda de cima ou de baixo a pagina rola sozinha durante o
+     arrasto: no toque nao ha outro jeito de levar o item para fora da tela.
+   - Depois de um arrasto por toque, o clique que o navegador ainda mandar e'
+     descartado (abriria a edicao do nome ou o seletor de status). */
+var LIST_DRAG = { hold: 400, slop: 8, threshold: 5, edge: 60, speed: 14 };
+
+function listSwallowNextClick() {
+  var t = null;
+  function stop(ev) { ev.preventDefault(); ev.stopPropagation(); done(); }
+  function done() { clearTimeout(t); document.removeEventListener('click', stop, true); }
+  document.addEventListener('click', stop, true);
+  t = setTimeout(done, 600);
+}
+
+// o: { immediate, start(), move(clientY), end(started) }
+function beginListPointerDrag(e, o) {
+  var id = e.pointerId, touch = e.pointerType !== 'mouse';
+  var sx = e.clientX, sy = e.clientY, lastY = e.clientY;
+  var started = false, finished = false, holdTimer = null, raf = 0, speed = 0;
+
+  function start() {
+    if (started || finished) return;
+    started = true;
+    document.body.style.userSelect = 'none';
+    o.start();
+    edgeScroll();
+  }
+  function scrollFrame() {
+    raf = 0;
+    if (!started || finished || !speed) return;
+    var before = window.scrollY;
+    window.scrollBy(0, speed);
+    if (window.scrollY !== before) o.move(lastY);
+    raf = requestAnimationFrame(scrollFrame);
+  }
+  function edgeScroll() {
+    var h = window.innerHeight, edge = Math.min(LIST_DRAG.edge, h / 6);
+    if (lastY < edge) speed = -Math.ceil((edge - lastY) / edge * LIST_DRAG.speed);
+    else if (lastY > h - edge) speed = Math.ceil((lastY - (h - edge)) / edge * LIST_DRAG.speed);
+    else speed = 0;
+    if (speed && !raf) raf = requestAnimationFrame(scrollFrame);
+  }
+  function onMove(ev) {
+    if (ev.pointerId !== id || finished) return;
+    lastY = ev.clientY;
+    if (!started) {
+      var far = Math.max(Math.abs(ev.clientX - sx), Math.abs(ev.clientY - sy));
+      if (touch) { if (far > LIST_DRAG.slop) onUp(ev); return; } // mexeu antes de segurar: e' rolagem
+      if (far < LIST_DRAG.threshold) return; // clique simples nunca vira arrasto
+      start();
+    }
+    edgeScroll();
+    o.move(lastY);
+  }
+  function noMenu(ev) { ev.preventDefault(); }
+  function onUp(ev) {
+    if (ev.pointerId !== id || finished) return;
+    finished = true;
+    clearTimeout(holdTimer);
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0; speed = 0;
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    document.removeEventListener('pointercancel', onUp);
+    document.removeEventListener('contextmenu', noMenu, true);
+    document.body.style.userSelect = '';
+    if (started && touch) listSwallowNextClick();
+    o.end(started);
+  }
+  document.addEventListener('pointermove', onMove);
+  document.addEventListener('pointerup', onUp);
+  document.addEventListener('pointercancel', onUp);
+  if (touch) document.addEventListener('contextmenu', noMenu, true);
+  if (o.immediate) start();
+  else if (touch) holdTimer = setTimeout(start, LIST_DRAG.hold);
+}
+
 function wireSectionDragDrop(container, list) {
   var blocks = container.querySelectorAll(':scope > [data-sec-id]');
-  var dragging = null;
   blocks.forEach(function(block) {
     var handle = block.querySelector('span[title="Arrastar seção"]');
     if (!handle) return;
-    handle.addEventListener('mousedown', function(e) {
+    handle.addEventListener('pointerdown', function(e) {
+      if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
       e.preventDefault();
-      dragging = block;
-      block.style.opacity = '0.5';
-      function onMove(ev) {
-        var after = null;
-        var siblings = Array.from(container.querySelectorAll(':scope > [data-sec-id]')).filter(function(b){ return b !== dragging; });
-        for (var i=0;i<siblings.length;i++) {
-          var r = siblings[i].getBoundingClientRect();
-          if (ev.clientY < r.top + r.height/2) { after = siblings[i]; break; }
+      beginListPointerDrag(e, {
+        immediate: true,
+        start: function() { block.style.opacity = '0.5'; },
+        move: function(y) {
+          var after = null;
+          var siblings = Array.from(container.querySelectorAll(':scope > [data-sec-id]')).filter(function(b){ return b !== block; });
+          for (var i=0;i<siblings.length;i++) {
+            var r = siblings[i].getBoundingClientRect();
+            if (y < r.top + r.height/2) { after = siblings[i]; break; }
+          }
+          if (after) { if (after.parentNode === container && block.nextElementSibling !== after) container.insertBefore(block, after); }
+          else if (container.lastElementChild !== block) container.appendChild(block);
+        },
+        end: function(started) {
+          block.style.opacity = '';
+          if (!started) return;
+          // Sync order to state
+          var newOrder = Array.from(container.querySelectorAll(':scope > [data-sec-id]')).map(function(b){ return b.dataset.secId; });
+          list.sections = newOrder.map(function(id){ return list.sections.find(function(s){ return s.id===id; }); }).filter(Boolean);
+          saveState();
         }
-        if (after && after.parentNode === container) container.insertBefore(dragging, after);
-        else if (!after) container.appendChild(dragging);
-      }
-      function onUp() {
-        dragging.style.opacity = '';
-        // Sync order to state
-        var newOrder = Array.from(container.querySelectorAll(':scope > [data-sec-id]')).map(function(b){ return b.dataset.secId; });
-        list.sections = newOrder.map(function(id){ return list.sections.find(function(s){ return s.id===id; }); }).filter(Boolean);
-        saveState();
-        dragging = null;
-        document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onUp);
-      }
-      document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
+      });
     });
   });
 }
@@ -14445,44 +14537,45 @@ function wireItemDragDrop(tbody, list, sec) {
   tbody._dragController = new AbortController();
   var signal = tbody._dragController.signal;
   var dragging = null;
-  tbody.addEventListener('mousedown', function(e) {
+  // v0.6.37: ouvinte nao passivo registrado antes de qualquer toque. O navegador
+  // decide no toque inicial se pode rolar sem consultar a pagina; sem um ouvinte
+  // assim nao daria para travar a rolagem depois que o arrasto comeca.
+  tbody.addEventListener('touchmove', function(e) {
+    if (tbody._touchDrag && e.cancelable) e.preventDefault();
+  }, { passive: false, signal: signal });
+  tbody.addEventListener('pointerdown', function(e) {
+    if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
     var row = e.target.closest('[data-item-id]');
     if (!row || row.dataset.child || e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT') return;
     if (dragging) return; // prevent double-drag
-    var startX = e.clientX, startY = e.clientY, started = false;
     dragging = row;
-    function onMove(ev) {
-      if (!started) {
-        // 5px threshold: plain clicks never become drags (which would cancel the click event)
-        if (Math.abs(ev.clientX - startX) < 5 && Math.abs(ev.clientY - startY) < 5) return;
-        started = true;
+    beginListPointerDrag(e, {
+      start: function() {
         row.style.opacity = '0.5';
-        document.body.style.userSelect = 'none';
+        tbody._touchDrag = e.pointerType !== 'mouse';
+      },
+      move: function(y) {
+        var siblings = Array.from(tbody.querySelectorAll('[data-item-id]')).filter(function(r){ return r !== row && !r.dataset.child; });
+        var after = null;
+        for (var i=0;i<siblings.length;i++) {
+          var r = siblings[i].getBoundingClientRect();
+          if (y < r.top + r.height/2) { after = siblings[i]; break; }
+        }
+        if (after) { if (after.parentNode === tbody && row.nextElementSibling !== after) tbody.insertBefore(row, after); }
+        else if (tbody.lastElementChild !== row) tbody.appendChild(row);
+      },
+      end: function(started) {
+        tbody._touchDrag = false;
+        if (started) {
+          row.style.opacity = '';
+          var newOrder = Array.from(tbody.querySelectorAll('[data-item-id]')).filter(function(r){ return !r.dataset.child; }).map(function(r){ return r.dataset.itemId; });
+          sec.items = newOrder.map(function(id){ return (sec.items||[]).find(function(i){ return i.id===id; }); }).filter(Boolean);
+          saveState();
+          if (tbody._rebuildRows) tbody._rebuildRows(); // re-render so children stay attached to parents
+        }
+        dragging = null;
       }
-      var siblings = Array.from(tbody.querySelectorAll('[data-item-id]')).filter(function(r){ return r !== dragging && !r.dataset.child; });
-      var after = null;
-      for (var i=0;i<siblings.length;i++) {
-        var r = siblings[i].getBoundingClientRect();
-        if (ev.clientY < r.top + r.height/2) { after = siblings[i]; break; }
-      }
-      if (after && after.parentNode === tbody) tbody.insertBefore(dragging, after);
-      else if (!after) tbody.appendChild(dragging);
-    }
-    function onUp() {
-      if (started) {
-        dragging.style.opacity = '';
-        document.body.style.userSelect = '';
-        var newOrder = Array.from(tbody.querySelectorAll('[data-item-id]')).filter(function(r){ return !r.dataset.child; }).map(function(r){ return r.dataset.itemId; });
-        sec.items = newOrder.map(function(id){ return (sec.items||[]).find(function(i){ return i.id===id; }); }).filter(Boolean);
-        saveState();
-        if (tbody._rebuildRows) tbody._rebuildRows(); // re-render so children stay attached to parents
-      }
-      dragging = null;
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-    }
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
+    });
   }, { signal: signal }); // v0.6.35: sem o signal, cada rebuildRows somava um ouvinte e cada arrasto dobrava a conta
 }
 
