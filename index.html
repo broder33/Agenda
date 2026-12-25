@@ -1050,6 +1050,20 @@ tr.dragging { opacity: 0.4; }
   .tx-table tr.tx-foot { display: flex; justify-content: space-between; gap: 8px; }
   .tx-table tr.tx-foot > td { display: block; border: none; }
   .tx-table tr.tx-foot > td:empty { display: none; }
+
+  /* v0.6.39: cabeçalho dos meses na visão Lista do Cartão. Numa linha só, o ✕ e
+     o "Marcar paga" passavam da tela, e o bloco do mês (overflow:hidden) cortava
+     o que sobrava. No celular vira duas linhas: mês, total e ✕; status e
+     "Marcar paga". Só o Cartão (Contas cabe e não muda). */
+  .month-header.card-month-hdr { display: grid; grid-template-columns: auto 1fr auto auto;
+    grid-template-areas: "chev name total remove" ". pills pay pay";
+    column-gap: 8px; row-gap: 6px; padding: 10px 12px; }
+  .card-month-hdr .month-chevron { grid-area: chev; }
+  .card-month-hdr .month-name { grid-area: name; min-width: 0; }
+  .card-month-hdr .month-pills { grid-area: pills; }
+  .card-month-hdr .month-total { grid-area: total; }
+  .card-month-hdr .card-pay-btn { grid-area: pay; justify-self: end; font-size: 11px !important; padding: 4px 10px !important; }
+  .card-month-hdr .btn-remove-month { grid-area: remove; margin-left: 0; padding: 4px 9px; font-size: 12px; }
 }
 
 /* ══════════════════════════════════════
@@ -1269,7 +1283,7 @@ tr.dragging { opacity: 0.4; }
 <header>
   <div style="display:flex;align-items:baseline;gap:8px">
     <div class="logo">Agenda</div>
-    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.38</span>
+    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.39</span>
     <span id="dbStamp" title="Última atualização dos dados" style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">⟳ —</span>
   </div>
   <div class="header-right" id="headerRight">
@@ -1414,7 +1428,7 @@ tr.dragging { opacity: 0.4; }
 
   <div class="settings-section">
     <div class="settings-section-title">Sobre</div>
-    <p class="version-tag">Agenda v0.6.38 — agenda-v0638</p>
+    <p class="version-tag">Agenda v0.6.39 — agenda-v0639</p>
     <p class="settings-note" style="margin-top:4px">PWA instalável · Supabase · Anthropic API</p>
   </div>
 </div>
@@ -11222,12 +11236,12 @@ function renderCardBills(el, cardId) {
       }
 
       var payBtn = status === 'empty' ? '' :
-        '<button onclick="event.stopPropagation();cardBillAction(this,\'togglePaid\')" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" style="font-size:10px;background:' + (status==='paid'?'#1a3a1a':'none') + ';color:' + (status==='paid'?'#4caf50':'var(--muted)') + ';border:1px solid ' + (status==='paid'?'#4caf5066':'var(--border)') + ';border-radius:4px;padding:2px 8px;cursor:pointer;white-space:nowrap">' + (status==='paid'?'✓ Paga':'Marcar paga') + '</button>';
+        '<button class="card-pay-btn" onclick="event.stopPropagation();cardBillAction(this,\'togglePaid\')" data-cid="' + cardId + '" data-y="' + y + '" data-m="' + m + '" style="font-size:10px;background:' + (status==='paid'?'#1a3a1a':'none') + ';color:' + (status==='paid'?'#4caf50':'var(--muted)') + ';border:1px solid ' + (status==='paid'?'#4caf5066':'var(--border)') + ';border-radius:4px;padding:2px 8px;cursor:pointer;white-space:nowrap">' + (status==='paid'?'✓ Paga':'Marcar paga') + '</button>';
 
       var dispM = cardDisplayMonth(y, m, card);
       var dispLabel = MONTHS_PT[dispM.m] + (dispM.y !== y ? ' ' + dispM.y : '');
 
-      html += '<div class="month-block" style="margin-bottom:8px' + (isHighlight ? ';box-shadow:0 0 0 1px var(--accent)44;border-radius:8px' : '') + '">'        + '<div class="month-header" data-bid="' + bid + '" style="' + headerExtra + '">'        + '<span class="month-chevron' + (isOpen ? ' open' : '') + '">▶</span>'        + '<span class="month-name">' + dispLabel + '</span>'
+      html += '<div class="month-block" style="margin-bottom:8px' + (isHighlight ? ';box-shadow:0 0 0 1px var(--accent)44;border-radius:8px' : '') + '">'        + '<div class="month-header card-month-hdr" data-bid="' + bid + '" style="' + headerExtra + '">'        + '<span class="month-chevron' + (isOpen ? ' open' : '') + '">▶</span>'        + '<span class="month-name">' + dispLabel + '</span>'
         + '<div class="month-pills">' + statusBadge + billOpenBadge(cardId, y, m) + '</div>'
         + (total ? '<span class="month-total">' + fmtBRL(total) + '</span>' : '')
         + payBtn
