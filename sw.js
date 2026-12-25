@@ -1,4 +1,4 @@
-const CACHE_NAME = 'agenda-v0641';
+const CACHE_NAME = 'agenda-v0642';
 
 self.addEventListener('message', function(event) {
   if (event.data && event.data.type === 'SKIP_WAITING') {
