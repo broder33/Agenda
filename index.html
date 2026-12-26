@@ -967,6 +967,9 @@ tr.dragging { opacity: 0.4; }
    permanentemente invisiveis — ou seja, inalcancaveis. */
 @media (hover: none) {
   .list-hover-btn { opacity: .5 !important; }
+  /* v0.6.46: as caixas de selecao so' apareciam com o mouse em cima */
+  .list-item-chk, .list-sel-all { opacity: .55 !important; width: 17px !important; height: 17px !important; margin: 0; }
+  .list-item-chk:checked, .list-sel-all:checked { opacity: 1 !important; }
   /* v0.6.37: segurar a linha comeca o arrasto. Sem isto o toque longo
      selecionaria o texto ou abriria o menu do navegador. Campos de edicao
      continuam selecionaveis. */
@@ -1294,7 +1297,7 @@ tr.dragging { opacity: 0.4; }
 <header>
   <div style="display:flex;align-items:baseline;gap:8px">
     <div class="logo">Agenda</div>
-    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.42</span>
+    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.46</span>
     <span id="dbStamp" title="Última atualização dos dados" style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">⟳ —</span>
   </div>
   <div class="header-right" id="headerRight">
@@ -1439,7 +1442,7 @@ tr.dragging { opacity: 0.4; }
 
   <div class="settings-section">
     <div class="settings-section-title">Sobre</div>
-    <p class="version-tag">Agenda v0.6.42 — agenda-v0642</p>
+    <p class="version-tag">Agenda v0.6.46 — agenda-v0646</p>
     <p class="settings-note" style="margin-top:4px">PWA instalável · Supabase · Anthropic API</p>
   </div>
 </div>
@@ -5129,10 +5132,12 @@ function finRowHTML(y,m,r) {
   const catLabel=escHtml(getCatName(r.categoriaId)||'— Classificar');
   // "Pago em" vazio => despesa cai no mes do bloco. Avisa quando a data
   // preenchida joga a despesa para outro mes no dashboard.
-  var _eff = finRowEffectiveYM(y, m, r);
+  var _eff = finRowEffectiveYM(y, m, r, 'caixa');
   var _moved = (_eff.y !== parseInt(y,10) || _eff.m !== parseInt(m,10));
   var pagoTitle = r.pagoEm
-    ? ' title="'+escHtml(_moved ? ('Lançado no dashboard em '+MONTHS_FULL[_eff.m]+'/'+_eff.y) : 'Pago no mês de vencimento')+'"'
+    ? ' title="'+escHtml(!_moved ? 'Pago no mês de vencimento'
+        : dashBasis() === 'caixa' ? ('Lançado no dashboard em '+MONTHS_FULL[_eff.m]+'/'+_eff.y)
+        : ('No dashboard: '+MONTHS_FULL[parseInt(m,10)]+'/'+y+' (Competência). No modo Caixa: '+MONTHS_FULL[_eff.m]+'/'+_eff.y))+'"'
     : ' title="Vazio: considera pago no mês do vencimento"';
   var _pName = escHtml(finRowPayerLabel(r));
   var _pObj = getPayerObj(finRowPayerId(r));
@@ -5318,10 +5323,18 @@ function parseFinDateYM(str) {
   return { y: yr, m: mo - 1 };
 }
 
-/* Mes em que a despesa entra no dashboard: o de "Pago em" quando
-   preenchido, senao o bloco de mes onde a linha esta. */
-function finRowEffectiveYM(bucketY, bucketM, r) {
-  var pago = r && r.pagoEm ? parseFinDateYM(r.pagoEm) : null;
+/* v0.6.44: base das Contas no dashboard. Competencia = mes do vencimento (o
+   bloco onde a linha esta); Caixa = mes do "Pago em". Lida direto do estado,
+   sem copia em variavel: vale na hora ao chegar de outro aparelho ou no Desfazer. */
+function dashBasis() {
+  return (state.dashboard && state.dashboard.basis === 'caixa') ? 'caixa' : 'competencia';
+}
+
+/* Mes em que a conta entra no dashboard. Competencia: sempre o bloco de mes
+   onde a linha esta. Caixa: o de "Pago em" quando preenchido, senao o bloco.
+   basis e' opcional; sem ele vale a chave do dashboard. */
+function finRowEffectiveYM(bucketY, bucketM, r, basis) {
+  var pago = (basis || dashBasis()) === 'caixa' && r && r.pagoEm ? parseFinDateYM(r.pagoEm) : null;
   if (pago) return pago;
   return { y: parseInt(bucketY, 10), m: parseInt(bucketM, 10) };
 }
@@ -6881,14 +6894,17 @@ function expInActiveGroup(e) {
   var allGroups = state.card.catGroups || [];
   if (!allGroups.length) return true;
   var catName = getCatName(e.categoriaId) || 'Sem categoria';
+  var temGrupo = false;
   for (var gi = 0; gi < allGroups.length; gi++) {
     var g = allGroups[gi];
-    var gname = g.name || g.nome;
-    if (!_dashActiveGroups.has(gname)) continue;
-    if ((g.cats||[]).some(function(c){ return getCatName(c) === catName; })) return true;
+    if (!(g.cats||[]).some(function(c){ return getCatName(c) === catName; })) continue;
+    if (_dashActiveGroups.has(g.name || g.nome)) return true;
+    temGrupo = true;
   }
-  // expense not in any group — show if at least one group is fully active
-  return _dashActiveGroups.size === allGroups.length;
+  /* v0.6.45: grupo oculto esconde so' o que e' dele. Antes, com qualquer grupo
+     oculto, sumia tambem o que nao tem grupo (ou nao tem categoria), sem aviso.
+     Para esconder esses, ha' a lista de categorias do Exibir. */
+  return !temGrupo;
 }
 
 /* Toda despesa tem pagador: as de Contas pelo campo, as demais pelo padrao.
@@ -6958,7 +6974,7 @@ function getDashboardExpenses(y, m, label, payFilter) {
     });
   });
   // Contas
-  // Varre TODOS os meses: com "Pago em" preenchido, uma conta do bloco de
+  // Varre TODOS os meses: no modo Caixa, com "Pago em" preenchido, uma conta do bloco de
   // janeiro pode ser lancada em marco. Filtrar bills[y][m] deixaria ela
   // invisivel no mes em que foi de fato paga.
   var _defPayer = getDefaultPayerId();
@@ -8718,7 +8734,8 @@ function buildDashExportData() {
   return {
     periodo: dashPeriodLabel(true),
     totalLabel: (_dashScope==='month' ? 'Total do mês' : _dashScope==='year' ? 'Total do ano' : 'Total do período'),
-    base: _dashLabel === 'fechamento' ? 'Fechamento' : 'Vencimento',
+    base: 'Cartão por ' + (_dashLabel === 'fechamento' ? 'fechamento' : 'vencimento')
+        + ', Contas por ' + (dashBasis() === 'caixa' ? 'caixa' : 'competência'),  // v0.6.44
     situacao: _dashPayFilter === 'paid' ? 'Somente pagos' : _dashPayFilter === 'open' ? 'Somente em aberto' : 'Todos',
     filtros: hiddenBits.join(' | '),
     useGroups: useGroups,
@@ -9165,12 +9182,31 @@ function renderDashboard() {
     lt.appendChild(b);
   });
 
+  // v0.6.44: base das Contas. Vale em todos os periodos: uma parcela paga
+  // adiantado pode mudar ate de ano.
+  var bt = document.createElement('div'); bt.id = 'dash-basis';
+  bt.style.cssText = 'display:flex;gap:0;border:1px solid var(--border);border-radius:6px;overflow:hidden;margin-left:0';
+  [['competencia','Competência','Contas no mês do vencimento'],['caixa','Caixa','Contas no mês do "Pago em"']].forEach(function(o){
+    var on = dashBasis() === o[0];
+    var b = document.createElement('button');
+    b.style.cssText = 'padding:5px 8px;border:none;font-size:11px;cursor:pointer;background:'+(on?'var(--accent)':'var(--surface2)')+';color:'+(on?'#000':'var(--muted)');
+    b.textContent = o[1]; b.title = o[2];
+    b.onclick = function(){
+      if (dashBasis() === o[0]) return;
+      if (!state.dashboard) state.dashboard = {};
+      state.dashboard.basis = o[0];
+      saveState(); renderDashboard();
+    };
+    bt.appendChild(b);
+  });
+
   var ctrlLeft = document.createElement('div');
   ctrlLeft.style.cssText = 'display:flex;align-items:center;gap:4px;flex-wrap:wrap';
   ctrlLeft.appendChild(prevBtn); ctrlLeft.appendChild(periodLabel); ctrlLeft.appendChild(nextBtn);
   ctrlLeft.appendChild(todayBtn);
   ctrlLeft.appendChild(accumWrap);
   ctrlLeft.appendChild(lt);
+  ctrlLeft.appendChild(bt);
   controls.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:6px';
   controls.appendChild(ctrlLeft);
 
@@ -14181,7 +14217,7 @@ function buildSectionBlock(list, sec, secIdx, sectionsWrap) {
   }
 
   function updateSelectionBar() {
-    var ids = Array.from(tbody ? tbody.querySelectorAll('.list-item-chk:checked') : []).map(function(c){return c.dataset.itemId;});
+    var ids = Array.from(tbody ? tbody.querySelectorAll('.list-item-chk:checked') : []).map(function(c){return c.dataset.itemId || c.dataset.subId;});
     if (ids.length === 0) { if(selBar) selBar.style.display='none'; return; }
     if(selBar) selBar.style.display='flex';
     if(selCount) selCount.textContent = ids.length + ' item' + (ids.length>1?'s':'') + ' selecionado' + (ids.length>1?'s':'');
@@ -14203,7 +14239,7 @@ function buildSectionBlock(list, sec, secIdx, sectionsWrap) {
   // Select-all checkbox
   var thChk = document.createElement('div');
   thChk.style.cssText = 'display:flex;align-items:center;';
-  var selAll = document.createElement('input'); selAll.type='checkbox';
+  var selAll = document.createElement('input'); selAll.type='checkbox'; selAll.className='list-sel-all';
   selAll.style.cssText = 'width:13px;height:13px;cursor:pointer;accent-color:var(--accent);opacity:0;transition:opacity .15s;';
   selAll.title = 'Selecionar todos';
   thead.onmouseenter = function(){ selAll.style.opacity='1'; };
@@ -14243,7 +14279,7 @@ function buildSectionBlock(list, sec, secIdx, sectionsWrap) {
   table.appendChild(tbody);
 
   moveBtn.onclick = function() {
-    var ids = Array.from(tbody.querySelectorAll('.list-item-chk:checked')).map(function(c){return c.dataset.itemId;});
+    var ids = Array.from(tbody.querySelectorAll('.list-item-chk:checked')).map(function(c){return c.dataset.itemId || c.dataset.subId;});
     if (!ids.length) return;
     openMoveItemsModal(ids, list, sec, function(){
       // rebuild after move
@@ -14258,11 +14294,7 @@ function buildSectionBlock(list, sec, secIdx, sectionsWrap) {
   block.appendChild(table);
 
   if (!sec.items) sec.items = [];
-  sortedItems().forEach(function(item) {
-    tbody.appendChild(buildItemRow(list, sec, item, tbody, updateSelectionBar));
-  });
-
-  wireItemDragDrop(tbody, list, sec);
+  rebuildRows();  // v0.6.46: mesma montagem de sempre, com os sub-itens dos itens expandidos
 
   return block;
 }
@@ -14278,13 +14310,15 @@ function buildItemRow(list, sec, item, tbody, onSelChange, parent) {
   row.onmouseenter = function(){ row.style.background='var(--surface2)'; };
   row.onmouseleave = function(){ row.style.background='var(--surface)'; };
 
-  // Checkbox cell (children are not selectable for move)
+  // Checkbox cell. v0.6.43: sub-itens tambem podem ser marcados para mover.
+  // A caixa do sub-item usa data-sub-id, nao data-item-id: o arrasto conta os
+  // [data-item-id] fora das linhas data-child e misturaria o sub-item na ordem.
   var chkCell = document.createElement('div');
   chkCell.style.cssText = 'display:flex;align-items:center;';
   var chk = null;
-  if (!isChild) {
+  {
     chk = document.createElement('input'); chk.type='checkbox'; chk.className='list-item-chk';
-    chk.dataset.itemId = item.id;
+    if (isChild) { chk.dataset.subId = item.id; chk.dataset.parentId = parent.id; } else chk.dataset.itemId = item.id;
     chk.style.cssText = 'width:13px;height:13px;cursor:pointer;accent-color:var(--accent);opacity:0;transition:opacity .15s;';
     chk.onclick = function(e){ e.stopPropagation(); chk.style.opacity='1'; var cb = onSelChange || (tbody && tbody._onSelChange); if(cb) cb(); };
     chkCell.appendChild(chk);
@@ -15422,12 +15456,24 @@ function openCronoStatusPicker(e, obj) {
 /* ─── Modals ─── */
 
 function openMoveItemsModal(itemIds, srcList, srcSec, onDone) {
+  /* v0.6.43: os marcados podem ser itens ou sub-itens. Sub-item cujo item
+     tambem foi marcado vai junto com ele, entao nao entra de novo. */
+  var refs = [];
+  itemIds.forEach(function(id){
+    (srcSec.items||[]).forEach(function(it){
+      if (it.id === id) refs.push({ item: it, parent: null });
+      (it.children||[]).forEach(function(ch){ if (ch.id === id) refs.push({ item: ch, parent: it }); });
+    });
+  });
+  var topIds = refs.filter(function(r){ return !r.parent; }).map(function(r){ return r.item.id; });
+  refs = refs.filter(function(r){ return !r.parent || topIds.indexOf(r.parent.id) < 0; });
+  if (!refs.length) return;
   var overlay = document.createElement('div'); overlay.className='modal-overlay'; overlay.id='move-items-modal';
   overlay.addEventListener('click', function(e){ if(e.target===overlay) overlay.remove(); });
   var box = document.createElement('div'); box.className='modal-box'; box.style.maxWidth='380px';
 
   var title = document.createElement('div'); title.className='modal-header';
-  title.innerHTML='<span>Mover '+itemIds.length+' item'+(itemIds.length>1?'s':'')+'</span><button class="modal-close" onclick="document.getElementById(&quot;move-items-modal&quot;).remove()">&#215;</button>';
+  title.innerHTML='<span>Mover '+refs.length+' item'+(refs.length>1?'s':'')+'</span><button class="modal-close" onclick="document.getElementById(&quot;move-items-modal&quot;).remove()">&#215;</button>';
 
   var body = document.createElement('div'); body.style.cssText='display:flex;flex-direction:column;gap:12px;padding:16px;';
 
@@ -15459,9 +15505,33 @@ function openMoveItemsModal(itemIds, srcList, srcSec, onDone) {
     });
   }
   rebuildSecSel();
-  listSel.onchange = rebuildSecSel;
   secField.appendChild(secLbl); secField.appendChild(secSel);
   body.appendChild(secField);
+
+  // v0.6.43: solto na secao ou dentro de um item (vira sub-item)
+  var parField = document.createElement('div'); parField.className='modal-field';
+  var parLbl = document.createElement('label'); parLbl.className='modal-label'; parLbl.textContent='Dentro de';
+  var parSel = document.createElement('select'); parSel.className='modal-input'; parSel.id='mi-parent';
+  function rebuildParSel() {
+    parSel.innerHTML='';
+    var o0=document.createElement('option'); o0.value=''; o0.textContent='— nenhum (solto na seção)'; parSel.appendChild(o0);
+    var dl=(state.lists.lists||[]).find(function(l){return l.id===listSel.value;});
+    var ds=dl && (dl.sections||[]).find(function(s){return s.id===secSel.value;});
+    var movendo = refs.map(function(r){ return r.item.id; });
+    ((ds && ds.items)||[]).forEach(function(it){
+      if (movendo.indexOf(it.id) >= 0) return;   // nada vai para dentro de si mesmo
+      var o=document.createElement('option'); o.value=it.id; o.textContent=it.nome; parSel.appendChild(o);
+    });
+    // todos sub-itens do mesmo item: comeca nele (e so trocar pelo destino)
+    var pids = refs.map(function(r){ return r.parent ? r.parent.id : ''; });
+    var comum = pids.every(function(p){ return p === pids[0]; }) ? pids[0] : '';
+    if (comum && Array.from(parSel.options).some(function(o){ return o.value === comum; })) parSel.value = comum;
+  }
+  rebuildParSel();
+  listSel.onchange = function(){ rebuildSecSel(); rebuildParSel(); };
+  secSel.onchange = rebuildParSel;
+  parField.appendChild(parLbl); parField.appendChild(parSel);
+  body.appendChild(parField);
 
   // Copy or move toggle
   var modeField = document.createElement('div'); modeField.className='modal-field';
@@ -15483,6 +15553,9 @@ function openMoveItemsModal(itemIds, srcList, srcSec, onDone) {
   });
   modeField.appendChild(modeLbl); modeField.appendChild(modeWrap);
   body.appendChild(modeField);
+  var moveMsg = document.createElement('div');
+  moveMsg.style.cssText = 'font-size:11px;color:var(--danger);font-family:DM Mono,monospace;min-height:14px';
+  body.appendChild(moveMsg);
 
   var footer = document.createElement('div'); footer.className='modal-footer';
   var cancelBtn=document.createElement('button'); cancelBtn.className='btn-sm'; cancelBtn.textContent='Cancelar';
@@ -15495,17 +15568,50 @@ function openMoveItemsModal(itemIds, srcList, srcSec, onDone) {
     var destSec=(destList.sections||[]).find(function(s){return s.id===destSecId;});
     if(!destSec) return;
     if(!destSec.items) destSec.items=[];
-
-    var items = itemIds.map(function(id){
-      return (srcSec.items||[]).find(function(i){return i.id===id;});
-    }).filter(Boolean);
-
-    items.forEach(function(item){
-      if(moveMode==='copy'){
-        destSec.items.push({ id:genItemId(), nome:item.nome, statusId:item.statusId, updatedAt:nowISO() });
+    moveMsg.textContent = '';
+    var target = parSel.value ? destSec.items.find(function(i){ return i.id===parSel.value; }) : null;
+    if (parSel.value && !target) return;
+    // um nivel so de sub-itens
+    if (target && refs.some(function(r){ return !r.parent && r.item.children && r.item.children.length; })) {
+      moveMsg.textContent = 'Item com sub-itens não pode ir para dentro de outro item.'; return;
+    }
+    // v0.6.43: nome repetido entre os itens soltos de uma secao some na gravacao
+    // (dedupListItems mantem um so). Bloqueia em vez de apagar.
+    if (!target) {
+      var chave = function(n){ return (n||'').toLowerCase().trim(); };
+      var nomes = {};
+      destSec.items.forEach(function(i){ nomes[chave(i.nome)] = 1; });
+      var repetidos = [];
+      refs.forEach(function(r){
+        if (moveMode==='move' && !r.parent && destSec===srcSec) return;   // ja esta ali
+        var k = chave(r.item.nome);
+        if (nomes[k]) repetidos.push(r.item.nome);
+        nomes[k] = 1;
+      });
+      if (repetidos.length) {
+        moveMsg.textContent = 'Já existe na seção de destino: '+repetidos.join(', ')+'. Renomeie antes; com nome repetido o app manteria só um.';
+        return;
+      }
+    }
+    // v0.6.43: copiar leva os sub-itens junto
+    function copiaItem(it) {
+      var c = { id:genItemId(), nome:it.nome, statusId:it.statusId, updatedAt:nowISO() };
+      if (it.children && it.children.length) { c.children = it.children.map(copiaItem); if (it.collapsed) c.collapsed = true; }
+      return c;
+    }
+    var novos = refs.map(function(r){
+      if (moveMode==='copy') return copiaItem(r.item);
+      if (r.parent) r.parent.children = (r.parent.children||[]).filter(function(c){ return c.id!==r.item.id; });
+      else srcSec.items = (srcSec.items||[]).filter(function(i){ return i.id!==r.item.id; });
+      return r.item;
+    });
+    novos.forEach(function(it){
+      if (target) {
+        delete it.children; delete it.collapsed;
+        if (!target.children) target.children = [];
+        target.children.push(it);
       } else {
-        destSec.items.push(item);
-        srcSec.items = (srcSec.items||[]).filter(function(i){return i.id!==item.id;});
+        destSec.items.push(it);
       }
     });
 
