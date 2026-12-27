@@ -1020,6 +1020,8 @@ tr.dragging { opacity: 0.4; }
 .fc-d { font-size: 11px; color: var(--text2); } .fc-o i { display: block; font-style: normal; font-size: 10.5px; color: var(--muted); }
 .fc-v, .fc-s { text-align: right; font-family: 'DM Mono', monospace; font-size: 12px; white-space: nowrap; }
 .fc-nota { font-size: 11px; color: var(--muted); margin: 8px 0; line-height: 1.5; }
+.fc-dep { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; padding: 14px 4px 5px; border-bottom: 1px solid var(--border); }
+.fc-dia { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text); margin-bottom: 5px; cursor: pointer; } .fc-dia input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 #fc-det { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; } #fc-det summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 #fc-cfg h4 { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 18px 0 8px; }
 .fc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 7px; font-size: 12.5px; } .fc-row label { width: 160px; } .fc-row span { color: var(--muted); font-size: 11.5px; }
@@ -1328,7 +1330,7 @@ tr.dragging { opacity: 0.4; }
 <header>
   <div style="display:flex;align-items:baseline;gap:8px">
     <div class="logo">Agenda</div>
-    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.48</span>
+    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.50</span>
     <span id="dbStamp" title="Última atualização dos dados" style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">⟳ —</span>
   </div>
   <div class="header-right" id="headerRight">
@@ -1473,7 +1475,7 @@ tr.dragging { opacity: 0.4; }
 
   <div class="settings-section">
     <div class="settings-section-title">Sobre</div>
-    <p class="version-tag">Agenda v0.6.48 — agenda-v0648</p>
+    <p class="version-tag">Agenda v0.6.50 — agenda-v0650</p>
     <p class="settings-note" style="margin-top:4px">PWA instalável · Supabase · Anthropic API</p>
   </div>
 </div>
@@ -6665,13 +6667,15 @@ function doImport(cardId, y, m, despesas, payments, overlay, replaceIds) {
 
 
 
-/* ═══ PREVISÃO DE CAIXA (v0.6.47 e v0.6.48) ═══
+/* ═══ PREVISÃO DE CAIXA (v0.6.47 a v0.6.50) ═══
    "Até a próxima entrada de dinheiro, vai sobrar ou faltar quanto?"
    Tudo o que o Richard digita fica em state.forecast (vai para a nuvem). Contas,
    faturas e débito são só LIDOS. Não conversa com o Dashboard: a renda nunca
    entra lá. Nenhum valor pessoal fica no código: o repositório é público. */
 var FC_VAR_PADRAO = ['alimentação/mercado','transporte','abastecimento','estacionamento/pedágio'];
-var FC_JANELA = 56;         // 8 semanas
+var FC_JANELA = 28;         // média do dia a dia: 4 semanas
+var FC_PARADO = 56;         // fonte sem lançamento há mais de 8 semanas não entra
+var FC_DEPOIS = 15;         // faturas que vencem até 15 dias depois do período aparecem na linha do tempo
 var FC_EXTRA_CONS = 1.2;    // conservador: +20%
 var FC_IOF_DIA = 0.000082, FC_IOF_FIXO = 0.0038;   // pessoa física
 
@@ -6736,17 +6740,25 @@ function fcEntrada(f, hoje) {
 }
 /* Gasto variável médio por dia de uma fonte. A janela termina no ÚLTIMO
    lançamento importado, não em hoje: dia ainda não importado não é dia sem gasto. */
-function fcMedia(itens, vars, hoje) {
+function fcMedia(itens, vars, hoje, recente) {   // recente: só conta os últimos N dias até hoje (débito)
   var ate = null, de = null;
   itens.forEach(function(t){ if (t.dia !== null && t.dia <= hoje) { if (ate === null || t.dia > ate) ate = t.dia; if (de === null || t.dia < de) de = t.dia; } });
-  if (ate === null || hoje - ate > FC_JANELA) return { media: 0, ate: ate, n: 0 };
-  var ini = Math.max(ate - FC_JANELA + 1, de), dias = Math.max(14, ate - ini + 1), soma = 0, n = 0;
+  if (ate === null || hoje - ate > FC_PARADO) return { media: 0, ate: ate, n: 0 };
+  var ini = Math.max(recente ? hoje - recente + 1 : ate - FC_JANELA + 1, de), dias = Math.max(14, ate - ini + 1), soma = 0, n = 0;
   itens.forEach(function(t){
     if (t.dia === null || t.dia < ini || t.dia > ate || t.fora || vars.indexOf(t.cat) < 0) return;
     soma += t.valor; n++;
   });
   return { media: Math.max(0, soma / dias), ate: ate, n: n };
 }
+
+/* Fatura em que uma compra do dia cai: fecha no dia do fechamento, vence no próximo vencimento */
+function fcFatura(c, dia) {
+  var fe = +c.fechamento || 1, ve = +c.vencimento || 1, d = new Date(dia * 864e5), y = d.getUTCFullYear(), m = d.getUTCMonth();
+  if (dia > fcYmd(y, m, fe)) { m++; if (m > 11) { m = 0; y++; } }
+  return { y: y, m: m, venc: fcYmd(y, m + (ve < fe ? 1 : 0), ve) };
+}
+function fcCartaoDe(x) { return x.cartaoId ? (state.card.cards || []).find(function(c){ return String(c.id) === String(x.cartaoId); }) : null; }
 
 /* Monta tudo o que acontece até o fim do horizonte. Não altera o estado. */
 function fcMontar(hoje) {
@@ -6769,6 +6781,41 @@ function fcMontar(hoje) {
     ev.push({ key: key, dia: dia, desc: desc, valor: valor, est: o.est || 0, origem: origem, aviso: o.aviso || '', on: on });
   }
 
+  // a) Faturas: total - pagamentos + extras no cartão; se ainda abertas, + dia a dia até fechar.
+  //    Vêm antes do resto porque definem até onde vai a linha do tempo (ate >= fim).
+  var medias = [], ate = fim;
+  (state.card.cards || []).forEach(function(c){
+    var B = (state.card.bills || {})[c.id] || {}, P = (state.card.payments || {})[c.id] || {}, itens = [];
+    Object.keys(B).forEach(function(y){ Object.keys(B[y] || {}).forEach(function(m){ (B[y][m] || []).forEach(function(t){
+      if (t.tipo === 'pagamento') return;
+      itens.push({ dia: fcDeBr(t.data), valor: parseFloat(t.valor) || 0, cat: t.categoriaId, fora: !!(t.ignorarDashboard || t.parcela || t.installmentGroupId) });
+    }); }); });
+    var md = fcMedia(itens, vars, hoje); if (md.media > 0) medias.push({ nome: 'Cartão ' + c.nome, media: md.media, ate: md.ate });
+    var fe = +c.fechamento || 1, ve = +c.vencimento || 1;
+    for (var k = -3; k <= 3; k++) {
+      var ref = new Date(Date.UTC(h.getUTCFullYear(), h.getUTCMonth() + k, 1)), y = ref.getUTCFullYear(), m = ref.getUTCMonth();
+      var venc = fcYmd(y, m + (ve < fe ? 1 : 0), ve), fecha = fcYmd(y, m, fe), antes = fcYmd(y, m - 1, fe);
+      if (venc > fim + FC_DEPOIS || venc < hoje - 45) continue;
+      var tx = (B[y] || {})[m] || [], pg = (P[y] || {})[m] || [];
+      var tot = tx.reduce(function(s, t){ return s + (t.tipo === 'pagamento' ? 0 : (parseFloat(t.valor) || 0)); }, 0);
+      var pago = pg.reduce(function(s, p){ return s + (parseFloat(p.valor) || 0); }, 0);
+      var man = ((((state.card.billStatus || {})[c.id] || {})[y] || {})[m] || {}).paid;
+      if (man && !pg.length) continue;
+      var dias = Math.max(0, fecha - Math.max(hoje, antes)), est = fcR2(md.media * dias), falta = fcR2(tot - pago), ex = 0;
+      f.extras.forEach(function(x){
+        if (!x.incluir || !(x.valor > 0) || !x.data || fcCartaoDe(x) !== c) return;
+        var dx = fcDia(x.data), q = fcFatura(c, dx); if (dx >= hoje && q.y === y && q.m === m) ex += x.tipo === 'saida' ? x.valor : -x.valor;
+      });
+      if (falta < 0.01 && est < 0.01 && !ex) continue;
+      var av2 = [];
+      if (venc < hoje) av2.push('venceu em ' + fcBr(venc));
+      if (pago > 0) av2.push('já pago ' + fmtBRL(pago));
+      if (ex) av2.push((ex > 0 ? 'inclui ' : 'desconta ') + fmtBRL(fcR2(Math.abs(ex))) + ' de extras');
+      if (est > 0) av2.push('aberta até ' + fcBr(fecha));
+      add('fatura:' + c.id + ':' + y + '-' + m, Math.max(venc, hoje), 'Fatura ' + c.nome + ' ' + MONTHS_ABBR_PT[m] + '/' + String(y).slice(2), -Math.max(0, fcR2(falta + ex)), 'Cartão', { est: -est, aviso: av2.join(' · ') });
+      if (venc > ate) ate = venc;
+    }
+  });
   // Saldos
   var abertura = 0, usadas = 0, velho = null;
   (state.debit.accounts || []).forEach(function(a){
@@ -6780,19 +6827,19 @@ function fcMontar(hoje) {
     ((state.debit.transactions || {})[a.id] || []).forEach(function(t){
       if (!t.data) return; var d = fcDia(t.data), v = (parseFloat(t.valor) || 0) * (t.estorno ? 1 : -1);
       if (d > ds && d <= hoje) { desde += v; n++; }
-      else if (d > hoje && d > ds && d <= fim) add('deb:' + t.id, d, t.descricao || 'Lançamento', v, a.nome);
+      else if (d > hoje && d > ds && d <= ate) add('deb:' + t.id, d, t.descricao || 'Lançamento', v, a.nome);
     });
     if (n) add('desde:' + a.id, hoje, n + (n > 1 ? ' lançamentos' : ' lançamento') + ' depois do saldo de ' + fcBr(ds), fcR2(desde), a.nome);
   });
   if (!usadas) avisos.push('Informe o saldo atual das contas.');
   else if (velho !== null) avisos.push('Há saldo de ' + fcBr(velho) + '. Atualize para a previsão ficar certa: transferências e pagamentos feitos depois podem não estar no app.');
 
-  // a) Contas não pagas
+  // b) Contas não pagas
   var bills = state.finance.bills || {}, defP = getDefaultPayerId();
   Object.keys(bills).forEach(function(y){ Object.keys(bills[y] || {}).forEach(function(m){ (bills[y][m] || []).forEach(function(r){
     if (r.status === 'pago') return;
     var d = fcDeBr(r.venc), semData = d === null; if (semData) d = fcYmd(+y, +m, 31);
-    if (d > fim || d < hoje - 60 || (r.status === 'debito' && d < hoje)) return;
+    if (d > ate || d < hoje - 60 || (r.status === 'debito' && d < hoje)) return;
     var v = parseFloat(r.valor) || 0, av = [];
     if (d < hoje) av.push('venceu em ' + fcBr(d));
     if (semData) av.push('sem vencimento');
@@ -6811,55 +6858,33 @@ function fcMontar(hoje) {
     add('conta:' + r.id, Math.max(d, hoje), r.nome || 'Conta', -v, 'Contas', { aviso: av.join(' · '), desligado: outro });
   }); }); });
 
-  // b) Faturas: total - pagamentos; se ainda abertas, + estimativa até fechar
-  var medias = [];
-  (state.card.cards || []).forEach(function(c){
-    var B = (state.card.bills || {})[c.id] || {}, P = (state.card.payments || {})[c.id] || {}, itens = [];
-    Object.keys(B).forEach(function(y){ Object.keys(B[y] || {}).forEach(function(m){ (B[y][m] || []).forEach(function(t){
-      if (t.tipo === 'pagamento') return;
-      itens.push({ dia: fcDeBr(t.data), valor: parseFloat(t.valor) || 0, cat: t.categoriaId, fora: !!(t.ignorarDashboard || t.parcela || t.installmentGroupId) });
-    }); }); });
-    var md = fcMedia(itens, vars, hoje); if (md.media > 0) medias.push({ nome: 'Cartão ' + c.nome, media: md.media, ate: md.ate });
-    var fe = +c.fechamento || 1, ve = +c.vencimento || 1;
-    for (var k = -3; k <= 3; k++) {
-      var ref = new Date(Date.UTC(h.getUTCFullYear(), h.getUTCMonth() + k, 1)), y = ref.getUTCFullYear(), m = ref.getUTCMonth();
-      var venc = fcYmd(y, m + (ve < fe ? 1 : 0), ve), fecha = fcYmd(y, m, fe), antes = fcYmd(y, m - 1, fe);
-      if (venc > fim || venc < hoje - 45) continue;
-      var tx = (B[y] || {})[m] || [], pg = (P[y] || {})[m] || [];
-      var tot = tx.reduce(function(s, t){ return s + (t.tipo === 'pagamento' ? 0 : (parseFloat(t.valor) || 0)); }, 0);
-      var pago = pg.reduce(function(s, p){ return s + (parseFloat(p.valor) || 0); }, 0);
-      var man = ((((state.card.billStatus || {})[c.id] || {})[y] || {})[m] || {}).paid;
-      if (man && !pg.length) continue;
-      var dias = Math.max(0, fecha - Math.max(hoje, antes)), est = fcR2(md.media * dias), falta = fcR2(tot - pago);
-      if (falta < 0.01 && est < 0.01) continue;
-      var av2 = [];
-      if (venc < hoje) av2.push('venceu em ' + fcBr(venc));
-      if (pago > 0) av2.push('já pago ' + fmtBRL(pago));
-      if (est > 0) av2.push('aberta até ' + fcBr(fecha));
-      add('fatura:' + c.id + ':' + y + '-' + m, Math.max(venc, hoje), 'Fatura ' + c.nome + ' ' + MONTHS_ABBR_PT[m] + '/' + String(y).slice(2), -Math.max(0, falta), 'Cartão', { est: -est, aviso: av2.join(' · ') });
-    }
-  });
-
-  // c) Dia a dia no débito: sai do saldo todo dia
+  // c) Dia a dia no débito: sai do saldo todo dia, e só se houve uso nas últimas 4 semanas.
+  //    O dia a dia pago no cartão já está dentro das faturas.
   var diaDeb = 0;
   (state.debit.accounts || []).forEach(function(a){
     var md = fcMedia(((state.debit.transactions || {})[a.id] || []).map(function(t){
       return { dia: t.data ? fcDia(t.data) : null, valor: (parseFloat(t.valor) || 0) * (t.estorno ? -1 : 1), cat: t.categoriaId, fora: !!t.ignorarDashboard };
-    }), vars, hoje);
+    }), vars, hoje, FC_JANELA);
     if (md.media > 0) { diaDeb += md.media; medias.push({ nome: 'Débito ' + a.nome, media: md.media, ate: md.ate }); }
   });
 
   // d) Encargos fixos do mês e e) extras
   f.encargos.forEach(function(e){
     if (!(e.valor > 0) || !e.dia) return;
-    for (var k = 0; k <= 3; k++) { var d = fcYmd(h.getUTCFullYear(), h.getUTCMonth() + k, +e.dia); if (d > hoje && d <= fim) add('enc:' + e.id + ':' + fcIso(d), d, e.descricao || 'Encargo', -e.valor, 'Encargo'); }
+    for (var k = 0; k <= 3; k++) { var d = fcYmd(h.getUTCFullYear(), h.getUTCMonth() + k, +e.dia); if (d > hoje && d <= ate) add('enc:' + e.id + ':' + fcIso(d), d, e.descricao || 'Encargo', -e.valor, 'Encargo'); }
   });
   f.extras.forEach(function(x){
-    if (!(x.valor > 0) || !x.data) return; var d = fcDia(x.data); if (d < hoje || d > fim) return;
+    if (!(x.valor > 0) || !x.data) return; var d = fcDia(x.data), cx = fcCartaoDe(x); if (d < hoje) return;
+    if (cx) {   // pago no cartão: já está na fatura
+      var q = fcFatura(cx, d);
+      if (x.incluir && q.venc > ate) avisos.push('"' + (x.descricao || 'Extra') + '" entra na fatura ' + cx.nome + ' que vence em ' + fcBr(q.venc) + ', depois desta previsão.');
+      return;
+    }
+    if (d > ate) return;
     ev.push({ key: 'extra:' + x.id, dia: d, desc: x.descricao || 'Extra', valor: x.tipo === 'saida' ? -x.valor : x.valor, est: 0, origem: x.tipo === 'saida' ? 'Saída extra' : 'Entrada extra', aviso: '', on: !!x.incluir });
   });
   var varOn = f.toggles['var'] === undefined ? true : !!f.toggles['var'];
-  return { hoje: hoje, fim: fim, porMes: porMes, seguinte: seguinte, entradas: entradas, ent: ent, abertura: fcR2(abertura), usadas: usadas, eventos: ev, diaDeb: diaDeb, varOn: varOn, medias: medias, avisos: avisos, lis: f.lis };
+  return { hoje: hoje, fim: fim, ate: ate, porMes: porMes, seguinte: seguinte, entradas: entradas, ent: ent, abertura: fcR2(abertura), usadas: usadas, eventos: ev, diaDeb: diaDeb, varOn: varOn, medias: medias, avisos: avisos, lis: f.lis };
 }
 
 function fcCiclo(dia, zera) {   // mês de contagem do limite: começa no dia em que a contagem zera
@@ -6869,7 +6894,7 @@ function fcCiclo(dia, zera) {   // mês de contagem do limite: começa no dia em
 }
 /* Simula dia a dia. fator: 1 provável, 1,2 conservador (só no gasto estimado). */
 function fcSimular(b, fator) {
-  var saldo = b.abertura, linhas = [], acum = 0, acIni = null, neg = {}, iof = 0, jurosDia = 0, menor = null, menorDia = null, resultado = null, antes = b.abertura;
+  var saldo = b.abertura, linhas = [], acum = 0, acIni = null, neg = {}, iof = 0, jurosDia = 0, menor = null, menorDia = null, resultado = null, antes = b.abertura, noFim = b.abertura;
   var L = b.lis, isentos = L.dias || 0, taxa = (L.taxa || 0) / 100 / 30;
   function valor(e) { return fcR2(e.valor + (b.varOn ? e.est * fator : 0)); }
   function fechaDia(ate) {
@@ -6877,17 +6902,19 @@ function fcSimular(b, fator) {
     linhas.push({ tipo: 'var', key: 'var', dia: ate, desc: 'Gastos do dia a dia, ' + (acIni === ate ? fcBr(ate).slice(0, 5) : fcBr(acIni).slice(0, 5) + ' a ' + fcBr(ate).slice(0, 5)), valor: -fcR2(acum), saldo: fcR2(saldo), origem: 'Débito, média', aviso: 'estimado', on: true });
     acum = 0; acIni = null;
   }
-  for (var d = b.hoje; d <= b.fim; d++) {
+  for (var d = b.hoje; d <= b.ate; d++) {
     if (d > b.hoje && b.varOn && b.diaDeb > 0) { if (acIni === null) acIni = d; acum += b.diaDeb * fator; saldo -= b.diaDeb * fator; }
     var evs = b.eventos.filter(function(e){ return e.dia === d; }).sort(function(x, y){ return valor(x) - valor(y); });
     var chega = b.entradas.filter(function(x){ return x.dia === d; })[0], principal = !!chega && chega.valor > 0;
-    if (evs.length || principal || d === b.fim) fechaDia(d);
+    if (evs.length || principal || d === b.fim || d === b.ate) fechaDia(d);
     evs.forEach(function(e){ var v = valor(e); if (e.on) saldo += v; linhas.push({ tipo: 'ev', key: e.key, dia: d, desc: e.desc, valor: v, saldo: e.on ? fcR2(saldo) : null, origem: e.origem, aviso: e.aviso + (b.varOn && e.est ? (e.aviso ? ' · ' : '') + 'inclui ' + fmtBRL(fcR2(-e.est * fator)) + ' estimado' : ''), on: e.on }); });
     if (principal && !b.porMes && d === b.fim) {   // resultado = saldo antes da última entrada do período
       resultado = fcR2(saldo);
       if (menor === null || saldo < menor) { menor = saldo; menorDia = d; }
     }
     if (principal) { saldo += chega.valor; linhas.push({ tipo: 'ent', key: 'entrada', dia: d, desc: chega.desc, valor: chega.valor, saldo: fcR2(saldo), origem: 'Entrada', aviso: '', on: true }); }
+    if (d > b.fim) continue;   // depois do período só segue a linha do tempo: não mexe no resultado nem no custo do limite
+    if (d === b.fim) { noFim = saldo; if (resultado === null) resultado = fcR2(saldo); }
     if (menor === null || saldo < menor) { menor = saldo; menorDia = d; }
     var dev = saldo < -0.005 ? -saldo : 0, devAntes = antes < 0 ? -antes : 0;
     if (dev) {
@@ -6896,13 +6923,12 @@ function fcSimular(b, fator) {
     }
     antes = saldo;
   }
-  if (resultado === null) resultado = fcR2(saldo);
   var usado = L.usados && L.usados.ciclo === fcCiclo(b.hoje, L.zera) ? (L.usados.dias || 0) : 0, dias = 0, juros = 0, passou = false;
   Object.keys(neg).forEach(function(c){
     var n = neg[c].dias + (c === fcCiclo(b.hoje, L.zera) ? usado : 0); dias += neg[c].dias;
     if (n > isentos) { passou = true; juros += neg[c].juros; }   // passou do prazo: juros sobre todos os dias usados
   });
-  return { linhas: linhas, resultado: resultado, final: fcR2(saldo), menor: fcR2(menor === null ? saldo : menor), menorDia: menorDia, dias: dias, usado: usado, passou: passou, juros: fcR2(juros), iof: fcR2(iof), estoura: !!L.limite && -(menor || 0) > L.limite };
+  return { linhas: linhas, resultado: resultado, final: fcR2(noFim), depois: b.ate > b.fim ? fcR2(saldo) : null, menor: fcR2(menor), menorDia: menorDia, dias: dias, usado: usado, passou: passou, juros: fcR2(juros), iof: fcR2(iof), estoura: !!L.limite && -(menor || 0) > L.limite };
 }
 
 /* ─── Tela ─── */
@@ -6928,21 +6954,23 @@ function fcTelaResultado() {
   b.avisos.forEach(function(a){ html += '<div class="fc-aviso">' + escHtml(a) + '</div>'; });
   if (b.usadas) {
     html += '<div class="fc-top"><div class="fc-big" style="color:' + (r.resultado >= 0 ? '#22c55e' : 'var(--danger)') + '">' + frase(r.resultado) + '</div>'
-      + '<div class="fc-sub">' + (b.porMes ? 'em ' + fcBr(b.fim) : 'até ' + fcBr(b.fim) + (b.seguinte ? ', antes da entrada seguinte' : ', antes da entrada' + (b.ent.valor ? ' de ' + fmtBRL(b.ent.valor) : ''))) + ' · ' + (cons ? 'provável: ' : 'conservador: ') + frase(o.resultado).toLowerCase().replace('r$', 'R$') + '</div></div>';
+      + '<div class="fc-sub">' + (b.porMes ? 'em ' + fcBr(b.fim) : 'até ' + fcBr(b.fim) + (b.seguinte ? ', antes da entrada seguinte' : ', antes da entrada' + (b.ent.valor ? ' de ' + fmtBRL(b.ent.valor) : ''))) + ' · ' + (cons ? 'provável: ' : 'conservador: ') + frase(o.resultado).toLowerCase().replace('r$', 'R$') + '</div>'
+      + (r.depois === null ? '' : '<div class="fc-sub">' + (b.porMes ? 'Depois disso' : 'Depois da entrada') + ', com o que vence até ' + fcBr(b.ate) + ': <b style="color:' + (r.depois >= 0 ? '#22c55e' : 'var(--danger)') + '">' + frase(r.depois).toLowerCase().replace('r$', 'R$') + '</b></div>') + '</div>';
     html += '<div class="fc-cards"><div><span>Saldo informado</span><b>' + fmtBRL(b.abertura) + '</b></div><div><span>Menor saldo</span><b style="color:' + (r.menor < 0 ? 'var(--danger)' : 'var(--text)') + '">' + fmtBRL(r.menor) + '</b><i>em ' + fcBr(r.menorDia) + '</i></div>'
       + '<div><span>Dias no limite</span><b>' + r.dias + '</b><i>' + (r.usado ? '+ ' + r.usado + ' já usados; ' : '') + (r.dias ? (r.passou ? 'passa dos ' : 'dentro dos ') + (b.lis.dias || 0) + ' sem juros' : 'não usa') + '</i></div>'
       + '<div><span>Custo do limite</span><b>' + fmtBRL(fcR2(r.juros + r.iof)) + '</b><i>' + (r.dias ? 'juros ' + (r.passou && !b.lis.taxa ? '? (informe a taxa)' : fmtBRL(r.juros)) + ' + IOF ' + fmtBRL(r.iof) : 'sem uso') + '</i></div></div>';
     if (r.estoura) html += '<div class="fc-aviso fc-mau">O menor saldo passa do limite da conta (' + fmtBRL(b.lis.limite) + ').</div>';
     html += '<div class="fc-lin fc-cab"><span></span><span>Data</span><span>O quê</span><span>Valor</span><span>Saldo</span></div>'
       + '<div class="fc-lin"><span></span><span class="fc-d">' + fcBr(b.hoje).slice(0, 5) + '</span><span>Saldo informado</span><span></span><span class="fc-s">' + fmtBRL(b.abertura) + '</span></div>';
+    var passouFim = false;
     r.linhas.forEach(function(l){
+      if (!passouFim && l.dia > b.fim) { passouFim = true; html += '<div class="fc-dep">' + (b.porMes ? 'Depois do fim do mês' : 'Depois da entrada') + '</div>'; }
       var trava = l.tipo === 'ent';
       html += '<div class="fc-lin' + (l.on ? '' : ' off') + '"><span>' + (trava ? '' : '<input type="checkbox" data-fc="toggle" data-k="' + escHtml(l.key) + '"' + (l.on ? ' checked' : '') + '>') + '</span>'
         + '<span class="fc-d">' + fcBr(l.dia).slice(0, 5) + '</span><span class="fc-o">' + escHtml(l.desc) + '<i>' + escHtml(l.origem + (l.aviso ? ' · ' + l.aviso : '')) + '</i></span>'
         + '<span class="fc-v" style="color:' + (l.valor > 0 ? '#22c55e' : 'var(--text)') + '">' + (l.valor > 0 ? '+' : '') + fmtBRL(l.valor) + '</span><span class="fc-s"' + (l.saldo !== null && l.saldo < 0 ? ' style="color:var(--danger)"' : '') + '>' + (l.saldo === null ? '' : fmtBRL(l.saldo)) + '</span></div>';
     });
-    if (!b.varOn) html += '<div class="fc-lin off"><span><input type="checkbox" data-fc="toggle" data-k="var"></span><span class="fc-d"></span><span class="fc-o">Gastos do dia a dia<i>desligado</i></span><span></span><span></span></div>';
-    html += '<div class="fc-nota">Dia a dia: ' + (b.medias.length ? b.medias.map(function(m){ return escHtml(m.nome) + ' ' + fmtBRL(fcR2(m.media)) + '/dia (até ' + fcBr(m.ate).slice(0, 5) + ')'; }).join('; ') + '. O do cartão entra na fatura que ainda está aberta.' : 'sem gastos nas categorias escolhidas.') + '</div>';
+    html += '<div class="fc-nota">' + (b.medias.length ? '<label class="fc-dia"><input type="checkbox" data-fc="toggle" data-k="var"' + (b.varOn ? ' checked' : '') + '> Incluir os gastos do dia a dia</label>Média das últimas 4 semanas: ' + b.medias.map(function(m){ return escHtml(m.nome) + ' ' + fmtBRL(fcR2(m.media)) + '/dia (até ' + fcBr(m.ate).slice(0, 5) + ')'; }).join('; ') + '. ' : 'Sem gastos do dia a dia nas categorias escolhidas. ') + 'O do cartão entra na fatura, até ela fechar. O do débito só conta se houve uso nas últimas 4 semanas.</div>';
   }
   el.innerHTML = html;
 }
@@ -6960,8 +6988,9 @@ function fcTelaDados() {
   f.entrada.hist.slice().sort(function(a, b){ return a.data < b.data ? 1 : -1; }).slice(0, 6).forEach(function(x){ h += '<div class="fc-row"><label>Recebida</label>' + fcInp('histValor', fcVal(x.valor), 110, num + ' data-id="' + x.id + '"') + '<span>em</span>' + fcInp('histData', fcDt(x.data), 82, dt + ' data-id="' + x.id + '"') + '<button class="btn-sm del" data-fc="histDel" data-id="' + x.id + '">✕</button></div>'; });
   h += '<button class="btn-sm" data-fc="histAdd">+ Entrada recebida</button>';
   h += '<h4>Entradas e saídas extras</h4>';
-  f.extras.forEach(function(x){ h += '<div class="fc-row fc-ext"><input type="checkbox" data-fc="exInc" data-id="' + x.id + '"' + (x.incluir ? ' checked' : '') + '>' + fcInp('exDesc', x.descricao, 170, 'data-id="' + x.id + '" placeholder="descrição"') + '<select class="fc-in" data-fc="exTipo" data-id="' + x.id + '"><option value="entrada"' + (x.tipo !== 'saida' ? ' selected' : '') + '>Entrada</option><option value="saida"' + (x.tipo === 'saida' ? ' selected' : '') + '>Saída</option></select>' + fcInp('exValor', fcVal(x.valor), 100, num + ' data-id="' + x.id + '" placeholder="valor"') + fcInp('exData', fcDt(x.data), 82, dt + ' data-id="' + x.id + '"') + '<button class="btn-sm del" data-fc="exDel" data-id="' + x.id + '">✕</button></div>'; });
-  h += '<button class="btn-sm" data-fc="exAdd">+ Extra</button>';
+  f.extras.forEach(function(x){ h += '<div class="fc-row fc-ext"><input type="checkbox" data-fc="exInc" data-id="' + x.id + '"' + (x.incluir ? ' checked' : '') + '>' + fcInp('exDesc', x.descricao, 170, 'data-id="' + x.id + '" placeholder="descrição"') + '<select class="fc-in" data-fc="exTipo" data-id="' + x.id + '"><option value="entrada"' + (x.tipo !== 'saida' ? ' selected' : '') + '>Entrada</option><option value="saida"' + (x.tipo === 'saida' ? ' selected' : '') + '>Saída</option></select>' + fcInp('exValor', fcVal(x.valor), 100, num + ' data-id="' + x.id + '" placeholder="valor"') + fcInp('exData', fcDt(x.data), 82, dt + ' data-id="' + x.id + '"')
+    + '<select class="fc-in" data-fc="exCartao" data-id="' + x.id + '"><option value="">Na conta</option>' + (state.card.cards || []).map(function(c){ return '<option value="' + escHtml(c.id) + '"' + (fcCartaoDe(x) === c ? ' selected' : '') + '>Cartão ' + escHtml(c.nome) + '</option>'; }).join('') + '</select>' + '<button class="btn-sm del" data-fc="exDel" data-id="' + x.id + '">✕</button></div>'; });
+  h += '<button class="btn-sm" data-fc="exAdd">+ Extra</button><div class="fc-nota">No cartão, o valor soma à fatura. Na data, ponha o dia da compra. Quando a compra for lançada no Cartão, desmarque aqui.</div>';
   h += '<h4>Encargos fixos do mês</h4><div class="fc-nota">Só o que não está em Contas nem nos cartões.</div>';
   f.encargos.forEach(function(x){ h += '<div class="fc-row">' + fcInp('enDesc', x.descricao, 170, 'data-id="' + x.id + '" placeholder="descrição"') + fcInp('enValor', fcVal(x.valor), 100, num + ' data-id="' + x.id + '" placeholder="valor"') + '<span>todo dia</span>' + fcInp('enDia', x.dia, 44, 'inputmode="numeric" data-id="' + x.id + '"') + '<button class="btn-sm del" data-fc="enDel" data-id="' + x.id + '">✕</button></div>'; });
   h += '<button class="btn-sm" data-fc="enAdd">+ Encargo</button>';
@@ -6992,6 +7021,7 @@ function fcMudou(ev) {
   else if (k === 'exInc') fcAcha(f.extras, id).incluir = t.checked;
   else if (k === 'exDesc') fcAcha(f.extras, id).descricao = v.trim();
   else if (k === 'exTipo') fcAcha(f.extras, id).tipo = v;
+  else if (k === 'exCartao') fcAcha(f.extras, id).cartaoId = v || null;
   else if (k === 'exValor') por(fcAcha(f.extras, id), 'valor', pos());
   else if (k === 'exData') por(fcAcha(f.extras, id), 'data', d());
   else if (k === 'enDesc') fcAcha(f.encargos, id).descricao = v.trim();
