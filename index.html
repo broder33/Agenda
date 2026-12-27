@@ -1330,7 +1330,7 @@ tr.dragging { opacity: 0.4; }
 <header>
   <div style="display:flex;align-items:baseline;gap:8px">
     <div class="logo">Agenda</div>
-    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.50</span>
+    <span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">v0.6.51</span>
     <span id="dbStamp" title="Última atualização dos dados" style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">⟳ —</span>
   </div>
   <div class="header-right" id="headerRight">
@@ -1475,7 +1475,7 @@ tr.dragging { opacity: 0.4; }
 
   <div class="settings-section">
     <div class="settings-section-title">Sobre</div>
-    <p class="version-tag">Agenda v0.6.50 — agenda-v0650</p>
+    <p class="version-tag">Agenda v0.6.51 — agenda-v0651</p>
     <p class="settings-note" style="margin-top:4px">PWA instalável · Supabase · Anthropic API</p>
   </div>
 </div>
@@ -6667,13 +6667,14 @@ function doImport(cardId, y, m, despesas, payments, overlay, replaceIds) {
 
 
 
-/* ═══ PREVISÃO DE CAIXA (v0.6.47 a v0.6.50) ═══
+/* ═══ PREVISÃO DE CAIXA (v0.6.47 a v0.6.51) ═══
    "Até a próxima entrada de dinheiro, vai sobrar ou faltar quanto?"
    Tudo o que o Richard digita fica em state.forecast (vai para a nuvem). Contas,
    faturas e débito são só LIDOS. Não conversa com o Dashboard: a renda nunca
    entra lá. Nenhum valor pessoal fica no código: o repositório é público. */
-var FC_VAR_PADRAO = ['alimentação/mercado','transporte','abastecimento','estacionamento/pedágio'];
-var FC_JANELA = 28;         // média do dia a dia: 4 semanas
+var FC_VAR_PADRAO = ['alimentação/mercado','transporte','abastecimento','estacionamento/pedágio'];   // débito: só estas entram na média
+var FC_SAZONAL_PADRAO = ['gifts'];   // cartão: entram todas, menos estas
+var FC_JANELA = 28;         // médias: 4 semanas
 var FC_PARADO = 56;         // fonte sem lançamento há mais de 8 semanas não entra
 var FC_DEPOIS = 15;         // faturas que vencem até 15 dias depois do período aparecem na linha do tempo
 var FC_EXTRA_CONS = 1.2;    // conservador: +20%
@@ -6725,10 +6726,12 @@ function fcEstado() {
   if (!f.toggles) f.toggles = {};
   return f;
 }
-function fcVariaveis(f) {
-  if (Array.isArray(f.variaveis)) return f.variaveis;
-  return (state.card.categorias || []).filter(function(c){ return FC_VAR_PADRAO.indexOf(String(c.name || c.nome || '').toLowerCase().trim()) >= 0; }).map(function(c){ return c.id; });
-}
+/* Duas listas (v0.6.51). Débito: as que ENTRAM (lá há cashback, compensações e Pix avulsos).
+   Cartão: as que FICAM FORA (sazonais); todo o resto entra, também gasto pontual,
+   categoria nova e compra sem categoria. */
+function fcCatsPorNome(nomes) { return (state.card.categorias || []).filter(function(c){ return nomes.indexOf(String(c.name || c.nome || '').toLowerCase().trim()) >= 0; }).map(function(c){ return c.id; }); }
+function fcVariaveis(f) { return Array.isArray(f.variaveis) ? f.variaveis : fcCatsPorNome(FC_VAR_PADRAO); }
+function fcForaCartao(f) { return Array.isArray(f.foraCartao) ? f.foraCartao : fcCatsPorNome(FC_SAZONAL_PADRAO); }
 /* Sugestão da próxima entrada: média das 3 últimas; data = última + 30 dias */
 function fcEntrada(f, hoje) {
   var h = f.entrada.hist.filter(function(x){ return x && x.data && x.valor > 0; }).sort(function(a, b){ return a.data < b.data ? 1 : -1; }).slice(0, 3);
@@ -6738,15 +6741,15 @@ function fcEntrada(f, hoje) {
   var d = f.entrada.data ? fcDia(f.entrada.data) : sd;
   return { valor: v, dia: d === null ? null : Math.max(d, hoje), passou: d !== null && d < hoje, sugValor: sv, sugDia: sd, n: h.length };
 }
-/* Gasto variável médio por dia de uma fonte. A janela termina no ÚLTIMO
+/* Gasto médio por dia de uma fonte. conta(cat): a categoria entra na média? A janela termina no ÚLTIMO
    lançamento importado, não em hoje: dia ainda não importado não é dia sem gasto. */
-function fcMedia(itens, vars, hoje, recente) {   // recente: só conta os últimos N dias até hoje (débito)
+function fcMedia(itens, conta, hoje, recente) {   // recente: só conta os últimos N dias até hoje (débito)
   var ate = null, de = null;
   itens.forEach(function(t){ if (t.dia !== null && t.dia <= hoje) { if (ate === null || t.dia > ate) ate = t.dia; if (de === null || t.dia < de) de = t.dia; } });
   if (ate === null || hoje - ate > FC_PARADO) return { media: 0, ate: ate, n: 0 };
   var ini = Math.max(recente ? hoje - recente + 1 : ate - FC_JANELA + 1, de), dias = Math.max(14, ate - ini + 1), soma = 0, n = 0;
   itens.forEach(function(t){
-    if (t.dia === null || t.dia < ini || t.dia > ate || t.fora || vars.indexOf(t.cat) < 0) return;
+    if (t.dia === null || t.dia < ini || t.dia > ate || t.fora || !conta(t.cat)) return;
     soma += t.valor; n++;
   });
   return { media: Math.max(0, soma / dias), ate: ate, n: n };
@@ -6762,7 +6765,7 @@ function fcCartaoDe(x) { return x.cartaoId ? (state.card.cards || []).find(funct
 
 /* Monta tudo o que acontece até o fim do horizonte. Não altera o estado. */
 function fcMontar(hoje) {
-  var f = fcEstado(), vars = fcVariaveis(f), avisos = [], ev = [];
+  var f = fcEstado(), vars = fcVariaveis(f), foraC = fcForaCartao(f), avisos = [], ev = [];
   var ent = fcEntrada(f, hoje), h = new Date(hoje * 864e5);
   var fimMes = fcYmd(h.getUTCFullYear(), h.getUTCMonth(), 31);
   var porMes = f.horizonte === 'mes' || ent.dia === null;
@@ -6781,7 +6784,7 @@ function fcMontar(hoje) {
     ev.push({ key: key, dia: dia, desc: desc, valor: valor, est: o.est || 0, origem: origem, aviso: o.aviso || '', on: on });
   }
 
-  // a) Faturas: total - pagamentos + extras no cartão; se ainda abertas, + dia a dia até fechar.
+  // a) Faturas: total - pagamentos + extras no cartão; se ainda abertas, + média do cartão até fechar.
   //    Vêm antes do resto porque definem até onde vai a linha do tempo (ate >= fim).
   var medias = [], ate = fim;
   (state.card.cards || []).forEach(function(c){
@@ -6790,7 +6793,7 @@ function fcMontar(hoje) {
       if (t.tipo === 'pagamento') return;
       itens.push({ dia: fcDeBr(t.data), valor: parseFloat(t.valor) || 0, cat: t.categoriaId, fora: !!(t.ignorarDashboard || t.parcela || t.installmentGroupId) });
     }); }); });
-    var md = fcMedia(itens, vars, hoje); if (md.media > 0) medias.push({ nome: 'Cartão ' + c.nome, media: md.media, ate: md.ate });
+    var md = fcMedia(itens, function(cat){ return foraC.indexOf(cat) < 0; }, hoje); if (md.media > 0) medias.push({ nome: 'Cartão ' + c.nome, media: md.media, ate: md.ate });
     var fe = +c.fechamento || 1, ve = +c.vencimento || 1;
     for (var k = -3; k <= 3; k++) {
       var ref = new Date(Date.UTC(h.getUTCFullYear(), h.getUTCMonth() + k, 1)), y = ref.getUTCFullYear(), m = ref.getUTCMonth();
@@ -6859,12 +6862,12 @@ function fcMontar(hoje) {
   }); }); });
 
   // c) Dia a dia no débito: sai do saldo todo dia, e só se houve uso nas últimas 4 semanas.
-  //    O dia a dia pago no cartão já está dentro das faturas.
+  //    O que é pago no cartão já está dentro das faturas.
   var diaDeb = 0;
   (state.debit.accounts || []).forEach(function(a){
     var md = fcMedia(((state.debit.transactions || {})[a.id] || []).map(function(t){
       return { dia: t.data ? fcDia(t.data) : null, valor: (parseFloat(t.valor) || 0) * (t.estorno ? -1 : 1), cat: t.categoriaId, fora: !!t.ignorarDashboard };
-    }), vars, hoje, FC_JANELA);
+    }), function(cat){ return vars.indexOf(cat) >= 0; }, hoje, FC_JANELA);
     if (md.media > 0) { diaDeb += md.media; medias.push({ nome: 'Débito ' + a.nome, media: md.media, ate: md.ate }); }
   });
 
@@ -6970,7 +6973,7 @@ function fcTelaResultado() {
         + '<span class="fc-d">' + fcBr(l.dia).slice(0, 5) + '</span><span class="fc-o">' + escHtml(l.desc) + '<i>' + escHtml(l.origem + (l.aviso ? ' · ' + l.aviso : '')) + '</i></span>'
         + '<span class="fc-v" style="color:' + (l.valor > 0 ? '#22c55e' : 'var(--text)') + '">' + (l.valor > 0 ? '+' : '') + fmtBRL(l.valor) + '</span><span class="fc-s"' + (l.saldo !== null && l.saldo < 0 ? ' style="color:var(--danger)"' : '') + '>' + (l.saldo === null ? '' : fmtBRL(l.saldo)) + '</span></div>';
     });
-    html += '<div class="fc-nota">' + (b.medias.length ? '<label class="fc-dia"><input type="checkbox" data-fc="toggle" data-k="var"' + (b.varOn ? ' checked' : '') + '> Incluir os gastos do dia a dia</label>Média das últimas 4 semanas: ' + b.medias.map(function(m){ return escHtml(m.nome) + ' ' + fmtBRL(fcR2(m.media)) + '/dia (até ' + fcBr(m.ate).slice(0, 5) + ')'; }).join('; ') + '. ' : 'Sem gastos do dia a dia nas categorias escolhidas. ') + 'O do cartão entra na fatura, até ela fechar. O do débito só conta se houve uso nas últimas 4 semanas.</div>';
+    html += '<div class="fc-nota">' + (b.medias.length ? '<label class="fc-dia"><input type="checkbox" data-fc="toggle" data-k="var"' + (b.varOn ? ' checked' : '') + '> Incluir os gastos estimados</label>Média das últimas 4 semanas: ' + b.medias.map(function(m){ return escHtml(m.nome) + ' ' + fmtBRL(fcR2(m.media)) + '/dia (até ' + fcBr(m.ate).slice(0, 5) + ')'; }).join('; ') + '. ' : 'Sem gastos nas categorias escolhidas. ') + 'O do cartão entra na fatura, até ela fechar. O do débito só conta se houve uso nas últimas 4 semanas.</div>';
   }
   el.innerHTML = html;
 }
@@ -6979,7 +6982,7 @@ function fcVal(v) { return v == null ? '' : v.toLocaleString('pt-BR', { minimumF
 function fcDt(iso) { return iso ? fcBr(fcDia(iso)) : ''; }
 function fcTelaDados() {
   var el = document.getElementById('fc-cfg'); if (!el) return;
-  var f = fcEstado(), hoje = fcHoje(), e = fcEntrada(f, hoje), L = f.lis, vars = fcVariaveis(f), num = 'inputmode="decimal"', dt = 'inputmode="numeric" placeholder="dd/mm/aa"';
+  var f = fcEstado(), hoje = fcHoje(), e = fcEntrada(f, hoje), L = f.lis, vars = fcVariaveis(f), foraC = fcForaCartao(f), num = 'inputmode="decimal"', dt = 'inputmode="numeric" placeholder="dd/mm/aa"';
   var ciclo = fcCiclo(hoje, L.zera), h = '';
   h += '<h4>Saldo atual</h4>';
   (state.debit.accounts || []).forEach(function(a){ var s = f.saldos[a.id] || {}; h += '<div class="fc-row"><label>' + escHtml(a.nome) + '</label>' + fcInp('saldo', fcVal(s.valor), 110, num + ' data-id="' + a.id + '" placeholder="não usar"') + '<span>em</span>' + fcInp('saldoData', fcDt(s.data), 82, dt + ' data-id="' + a.id + '"') + '</div>'; });
@@ -7000,7 +7003,9 @@ function fcTelaDados() {
     + '<div class="fc-row"><label>A contagem zera no dia</label>' + fcInp('lisZera', L.zera, 50, 'inputmode="numeric" placeholder="1"') + '</div>'
     + '<div class="fc-row"><label>Juros ao mês (%)</label>' + fcInp('lisTaxa', L.taxa == null ? '' : String(L.taxa).replace('.', ','), 60, num) + '</div>'
     + '<div class="fc-nota">Se passar dos dias sem juros, o banco cobra por todos os dias usados. O IOF é cobrado sempre. Os dias negativos supõem que você cobre o Itaú com o que houver nas outras contas.</div>';
-  h += '<h4>Categorias do dia a dia</h4><div class="fc-chips">' + (state.card.categorias || []).map(function(c){ return '<button data-fc="cat" data-id="' + c.id + '" class="' + (vars.indexOf(c.id) >= 0 ? 'on' : '') + '">' + escHtml(c.name || c.nome || '') + '</button>'; }).join('') + '</div>';
+  function chips(k, liga) { return '<div class="fc-chips">' + (state.card.categorias || []).map(function(c){ return '<button data-fc="' + k + '" data-id="' + c.id + '" class="' + (liga(c.id) ? 'on' : '') + '">' + escHtml(c.name || c.nome || '') + '</button>'; }).join('') + '</div>'; }
+  h += '<h4>Média do cartão: categorias que entram</h4><div class="fc-nota">Entram todas, também os gastos pontuais. Toque para tirar as sazonais, como presentes de Natal. Parcelas já ficam fora da média.</div>' + chips('catCartao', function(id){ return foraC.indexOf(id) < 0; });
+  h += '<h4>Média do débito: categorias que entram</h4>' + chips('cat', function(id){ return vars.indexOf(id) >= 0; });
   el.innerHTML = h;
 }
 function fcAcha(lista, id) { return lista.find(function(x){ return String(x.id) === String(id); }) || {}; }
@@ -7056,7 +7061,7 @@ function fcClicou(ev) {
   else if (k === 'exDel') f.extras = sem(f.extras);
   else if (k === 'enAdd') f.encargos.push({ id: uuid(), descricao: '', valor: null, dia: null });
   else if (k === 'enDel') f.encargos = sem(f.encargos);
-  else if (k === 'cat') { var a = fcVariaveis(f).slice(), i = a.indexOf(id); if (i >= 0) a.splice(i, 1); else a.push(id); f.variaveis = a; }
+  else if (k === 'cat' || k === 'catCartao') { var a = (k === 'cat' ? fcVariaveis(f) : fcForaCartao(f)).slice(), i = a.indexOf(id); if (i >= 0) a.splice(i, 1); else a.push(id); f[k === 'cat' ? 'variaveis' : 'foraCartao'] = a; }
   else return;
   saveState(); fcTelaDados(); fcTelaResultado();
 }
